@@ -10,7 +10,7 @@
  *           workbench when the id is known from this Sheet.
  *   page 4b Hanger Day 3+ TAT      — same columns as the Sheet. Day 3 light,
  *           day 4 yellow, day 5 orange, more than 5 days red. PO opens workbench.
- *   page 4c Union Day 3+ TAT       — same rules as Hanger, its own tab.
+ *   page 4c Kempf Day 3+ TAT       — same rules as Hanger, its own tab.
  *   page 5  Company Volume Trends  — the present week only, from the tab that
  *           already has every week. A company opens its history, trend,
  *           next-week read and month totals.
@@ -251,7 +251,7 @@
     const tPerson = findTab("Prev Day by Person");
     const tHolds = findTab("On Hold External Detail");
     const tHanger = findTab("Hanger Day 3+ TAT");
-    const tUnion = findTab("Union Day 3+ TAT");
+    const tUnion = findTab("Kempf Day 3+ TAT");
     const tFormotion = findTab("Formotion Day 3+ TAT");
     const tElizur = findTab("Elizur Day 3+ TAT");
     const tHorizon = findTab("Horizon Day 3+ TAT");
@@ -2480,7 +2480,7 @@
   function holdPageKey(company) {
     const pages = [
       ["hanger", /hanger/i],
-      ["union", /union/i],
+      ["union", /kempf/i],
       ["formotion", /formotion/i],
       ["elizur", /elizur/i],
       ["horizon", /horizon/i],
@@ -2531,7 +2531,7 @@
     renderTat(pageId, merged, useCols, suffix);
   }
   function renderHanger() { renderCompanyTat("page-hanger", state.hanger, state.hangerCols, "Hanger Day 3+ TAT", "hanger"); }
-  function renderUnion() { renderCompanyTat("page-union", state.union, state.unionCols, "Union Day 3+ TAT", "union"); }
+  function renderUnion() { renderCompanyTat("page-union", state.union, state.unionCols, "Kempf Day 3+ TAT", "union"); }
   function renderFormotion() { renderCompanyTat("page-formotion", state.formotion, state.formotionCols, "Formotion Day 3+ TAT", "formotion"); }
   function renderElizur() { renderCompanyTat("page-elizur", state.elizur, state.elizurCols, "Elizur Day 3+ TAT", "elizur"); }
   function renderHorizon() { renderCompanyTat("page-horizon", state.horizon, state.horizonCols, "Horizon Day 3+ TAT", "horizon"); }
