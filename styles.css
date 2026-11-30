@@ -105,20 +105,108 @@ button.pack-day.on { background: #1d4ed8; color: #fff; }
 main { flex: 1; padding: 16px 20px 40px; }
 
 .gate {
-  max-width: 480px; margin: 72px auto; background: #fff; border: 1px solid var(--border);
-  border-radius: 14px; padding: 32px 32px 28px;
-  box-shadow: 0 12px 32px rgba(15, 23, 42, .06);
+  position: relative; min-height: calc(100vh - 49px); overflow: hidden;
+  display: flex; align-items: flex-start; justify-content: center; padding: 64px 20px 72px;
+  background:
+    radial-gradient(700px 390px at 4% 8%, rgba(37, 99, 235, .42), transparent 68%),
+    radial-gradient(660px 400px at 100% 92%, rgba(14, 165, 233, .24), transparent 70%),
+    linear-gradient(145deg, #061225, #0a1e3a 52%, #07152a);
 }
-.gate h1 { margin: 0 0 8px; font-size: 24px; letter-spacing: -.03em; color: var(--accent); }
+.gate::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, .035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, .035) 1px, transparent 1px);
+  background-size: 52px 52px;
+}
+#main:has(> .gate:not([hidden])) { padding: 0; }
+.gate-card {
+  position: relative; z-index: 3; width: min(420px, calc(100vw - 40px));
+  margin-top: 48px; padding: 26px 26px 24px; border-radius: 24px;
+  background: rgba(255, 255, 255, .78); border: 1px solid rgba(255, 255, 255, .9);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .84) inset, 0 38px 90px rgba(2, 8, 23, .54);
+  backdrop-filter: blur(26px) saturate(1.4);
+  -webkit-backdrop-filter: blur(26px) saturate(1.4);
+}
+.gate-logo { display: block; width: 138px; height: auto; margin: 0 0 16px; border-radius: 6px; }
+.gate h1 { margin: 0 0 8px; font-size: 29px; letter-spacing: -.035em; color: #10233f; }
+.gate .muted { color: #475569; line-height: 1.5; }
 .gate-row { display: flex; flex-direction: column; gap: 6px; margin: 18px 0; }
 .gate-row input {
-  font: inherit; padding: 9px 12px; border: 1px solid var(--border); border-radius: 8px;
+  font: inherit; height: 39px; padding: 0 12px; border: 1px solid rgba(148, 163, 184, .45);
+  border-radius: 12px; background: rgba(255, 255, 255, .62);
 }
 .gate-row input:focus { outline: 2px solid #bfdbfe; border-color: var(--link); }
+.gate .btn.primary {
+  min-height: 39px; padding: 0 17px; border: 0; border-radius: 12px;
+  background: linear-gradient(180deg, #1464e8, #0b4fd1);
+  box-shadow: 0 10px 24px rgba(14, 80, 210, .34);
+}
+.gate .btn.primary:hover { background: linear-gradient(180deg, #246fe9, #1458d6); }
+.gate-dashboard { position: absolute; inset: 0; pointer-events: none; }
+.gate-visual {
+  position: absolute; z-index: 1; overflow: hidden; min-width: 145px;
+  padding: 13px 14px 10px; border: 1px solid rgba(255, 255, 255, .14); border-radius: 17px;
+  background: rgba(255, 255, 255, .075); box-shadow: 0 18px 46px rgba(2, 8, 23, .24);
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+}
+.gate-visual-1 { left: 3%; top: 4%; width: 23%; height: 155px; }
+.gate-visual-2 { left: 29%; top: 3%; width: 19%; height: 130px; }
+.gate-visual-3 { right: 3%; top: 4%; width: 24%; height: 154px; }
+.gate-visual-4 { left: 2%; top: 35%; width: 22%; height: 160px; }
+.gate-visual-5 { right: 2%; top: 33%; width: 22%; height: 168px; }
+.gate-visual-6 { left: 3%; bottom: 4%; width: 25%; height: 170px; }
+.gate-visual-7 { left: 31%; bottom: 3%; width: 20%; height: 130px; }
+.gate-visual-8 { right: 3%; bottom: 4%; width: 26%; height: 170px; }
+.gate-value {
+  position: relative; z-index: 2; display: flex; align-items: center; gap: 8px;
+  color: #f8fafc; font-size: clamp(19px, 2vw, 26px); line-height: 1; font-weight: 700;
+  letter-spacing: -.04em; font-variant-numeric: tabular-nums;
+}
+.gate-value span { color: #86efac; font-size: .48em; letter-spacing: 0; }
+.gate-visual svg { display: block; width: 100%; height: calc(100% - 27px); margin-top: 2px; overflow: visible; }
+.gate-line { fill: none; stroke: rgba(191, 219, 254, .9); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.gate-line-1, .gate-line-3, .gate-line-5 { stroke-dasharray: 240; stroke-dashoffset: 240; animation: gate-line-draw 1.5s ease-out forwards; }
+.gate-line-2, .gate-line-4 { stroke: rgba(125, 211, 252, .86); stroke-dasharray: 240; stroke-dashoffset: 240; animation: gate-line-draw 1.6s .14s ease-out forwards; }
+.gate-line-live { transform-origin: center; animation: gate-line-live 3.2s 1.7s ease-in-out infinite alternate; }
+.gate-line-delay { animation-delay: 2s; }
+.gate-area { fill: rgba(96, 165, 250, .18); }
+.gate-end { fill: #86efac; stroke: #f0fdf4; stroke-width: 2; }
+.gate-arrow { fill: #86efac; }
+.gate-bars-in { transform-box: fill-box; transform-origin: center bottom; animation: gate-bars-in 1.1s ease-out both; }
+.gate-bar {
+  fill: rgba(147, 197, 253, .54); transform-box: fill-box; transform-origin: center bottom;
+  animation: gate-bar-live 2.8s 1.2s ease-in-out infinite alternate;
+}
+.gate-bar.b2 { animation-delay: 1.35s; }
+.gate-bar.b3 { animation-delay: 1.5s; }
+.gate-bar.b4 { animation-delay: 1.65s; }
+.gate-bar.b5 { animation-delay: 1.8s; }
+.gate-bar.b6 { animation-delay: 1.95s; }
+@keyframes gate-line-draw { to { stroke-dashoffset: 0; } }
+@keyframes gate-line-live { from { transform: translateY(2px); } to { transform: translateY(-5px); } }
+@keyframes gate-bars-in { from { transform: scaleY(.12); } to { transform: scaleY(1); } }
+@keyframes gate-bar-live { from { transform: scaleY(.88); } to { transform: scaleY(1.06); } }
 .muted { color: var(--muted); }
 .small { font-size: 12px; }
 .error { color: var(--danger); }
 code { background: #f1f3f6; padding: 1px 4px; border-radius: 4px; }
+
+@media (max-width: 760px) {
+  .gate { min-height: calc(100vh - 49px); padding: 86px 16px 72px; }
+  .gate-card { margin-top: 42px; }
+  .gate-visual { width: 40%; height: 130px; }
+  .gate-visual-1 { left: 2%; top: 2%; }
+  .gate-visual-2, .gate-visual-7 { display: none; }
+  .gate-visual-3 { right: 2%; top: 2%; }
+  .gate-visual-4 { left: 2%; top: 40%; }
+  .gate-visual-5 { right: 2%; top: 40%; }
+  .gate-visual-6 { left: 2%; bottom: 2%; }
+  .gate-visual-8 { right: 2%; bottom: 2%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gate-line, .gate-line-live, .gate-bars-in, .gate-bar { animation: none; stroke-dashoffset: 0; }
+}
 
 .page-head { display: flex; align-items: baseline; gap: 12px; margin: 0 0 12px; flex-wrap: wrap; }
 .page-head h2 { margin: 0; font-size: 18px; letter-spacing: -.02em; font-weight: 700; }
