@@ -1209,8 +1209,9 @@
   }
   function pylonTicketsFor(row, kind) {
     const list = (state.pylon || []).filter((ticket) => {
-      if (!pylonInWindow(pylonCreatedDate(ticket.created_at), row.timeframe)) return false;
+      // Open count is the current status snapshot (any created date), same as the grid cell.
       if (kind === "open") return String(ticket.current_state || "").trim().toLowerCase() === "waiting_on_eng";
+      if (!pylonInWindow(pylonCreatedDate(ticket.created_at), row.timeframe)) return false;
       return pylonYes(ticket.was_waiting_on_sf_eng) && isTrue(ticket.resolved);
     });
     const ttrNum = (v) => (v == null || String(v).trim() === "" ? null : num(v));
@@ -1227,7 +1228,9 @@
   function openPylonDrawer(row, list, kind) {
     const gridN = num(row.value);
     $("drawer-title").textContent = row.metric;
-    let sub = `${row.timeframe}: ${list.length} ticket${list.length === 1 ? "" : "s"}`;
+    let sub = kind === "open"
+      ? `Waiting on SF/Eng right now: ${list.length} ticket${list.length === 1 ? "" : "s"}`
+      : `${row.timeframe}: ${list.length} ticket${list.length === 1 ? "" : "s"}`;
     if (kind === "done" && gridN !== null && gridN !== list.length) sub += ` (the cell shows ${gridN})`;
     if (kind !== "open") sub += ". This is the ticket's overall business-hours time from creation to close, not the time spent in Waiting on SF/Eng.";
     $("drawer-sub").textContent = sub;
