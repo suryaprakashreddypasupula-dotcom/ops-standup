@@ -873,6 +873,33 @@
   }
 
   // ───────────────────────── page 1: Ops Summary ─────────────────────────
+  // True when the open pack is for today (Chicago). View-only; the sheet is not changed.
+  function isTodayPack() {
+    const parts = new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", year: "numeric", month: "numeric", day: "numeric" }).formatToParts(new Date());
+    const y = Number(parts.find((p) => p.type === "year").value);
+    const m = Number(parts.find((p) => p.type === "month").value);
+    const d = Number(parts.find((p) => p.type === "day").value);
+    return reportDateUtc().getTime() === Date.UTC(y, m - 1, d);
+  }
+  // Groups Ops Summary rows by company inside each timeframe, so rows do not alternate
+  // between companies. Within a company, the sheet's own order is kept.
+  function companyRowsForView(rows) {
+    const rank = { SOLEFORGE: 0, SOLEMATE: 1, TOE_FILLER: 2, Unassigned: 3, ALL: 99 };
+    const factoryRank = (f) => {
+      const k = String(f || "").trim();
+      return Object.prototype.hasOwnProperty.call(rank, k) ? rank[k] : 98;
+    };
+    const tfFirst = new Map();
+    rows.forEach((r, i) => { if (!tfFirst.has(r.timeframe)) tfFirst.set(r.timeframe, i); });
+    return rows
+      .map((r, i) => ({ r, i }))
+      .sort((a, b) =>
+        (tfFirst.get(a.r.timeframe) - tfFirst.get(b.r.timeframe))
+        || (factoryRank(a.r.factory) - factoryRank(b.r.factory))
+        || String(a.r.factory).trim().localeCompare(String(b.r.factory).trim())
+        || (a.i - b.i))
+      .map((x) => x.r);
+  }
   function renderSummary() {
     const host = $("page-summary"); host.innerHTML = "";
     if (!state.summary.length) { host.appendChild(el(`<div class="empty">No Ops Summary tab in this Sheet.</div>`)); return; }
@@ -882,7 +909,8 @@
     const table = el(`<table class="grid"><thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join("")}<th>Notes</th></tr></thead><tbody></tbody></table>`);
     const tb = table.querySelector("tbody");
     let lastFactory = null;
-    state.summary.forEach((r) => {
+    const viewRows = isTodayPack() ? companyRowsForView(state.summary) : state.summary;
+    viewRows.forEach((r) => {
       const tr = document.createElement("tr");
       if (r.factory !== lastFactory && lastFactory !== null) tr.classList.add("factory-start");
       lastFactory = r.factory;
