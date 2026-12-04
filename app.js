@@ -893,14 +893,15 @@
           // Customer Support rows are whatever this night's Sheet wrote, in
           // that order. A completed count of 0 stays. Blank outbound TTFR
           // rows are not added back.
-          const waitKind = pylonWaitKind(r.metric);
-          if (waitKind && state.hasPylon) {
+          const inboundLine = pylonInboundLine(r.metric);
+          const drillKind = pylonWaitKind(r.metric) || (inboundLine ? "inbound:" + inboundLine : "");
+          if (drillKind && state.hasPylon) {
             td.classList.add("drill");
             td.title = "Show the tickets behind this number";
-            td.onclick = () => openPylonDrawer(r, pylonTicketsFor(r, waitKind), waitKind);
+            td.onclick = () => openPylonDrawer(r, pylonTicketsFor(r, drillKind), drillKind);
           }
-          const list = waitKind ? [] : ordersForMetric(r);
-          const insoles = list.length ? [] : (waitKind ? [] : insolesForMetric(r));
+          const list = drillKind ? [] : ordersForMetric(r);
+          const insoles = list.length ? [] : (drillKind ? [] : insolesForMetric(r));
           if (list.length && num(v) !== 0) {
             td.classList.add("drill");
             td.title = "Show the orders behind this number";
@@ -1185,6 +1186,11 @@
     }
     return parseLooseDate(s, reportDateUtc());
   }
+  // Day of an ISO timestamp as written (Pylon sends UTC), matching the builder's .date().
+  function pylonStampDay(value) {
+    const m = String(value == null ? "" : value).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+    return m ? new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))) : null;
+  }
   function pylonInWindow(created, timeframe) {
     if (!created) return false;
     const report = reportDateUtc();
@@ -1207,11 +1213,34 @@
     const s = String(v == null ? "" : v).trim().toUpperCase();
     return s === "Y" || s === "YES";
   }
+  // "Pylon Ticket Volume — Inbound — Clinical" (and Intelligence, Marketplace, Untagged).
+  function pylonInboundLine(metric) {
+    const m = String(metric || "").replace(/\u2014/g, "-").replace(/\s+/g, " ").trim();
+    const hit = m.match(/^Pylon Ticket Volume - Inbound - (Clinical|Intelligence|Marketplace|Untagged)$/);
+    return hit ? hit[1] : "";
+  }
+  // Audit `tags` is "; "-joined labels, or "Untagged". The first wanted tag wins, same as the builder.
+  function pylonInboundLineOf(ticket) {
+    const names = ["Clinical", "Intelligence", "Marketplace"];
+    const tags = String(ticket.tags == null ? "" : ticket.tags).split(";").map((t) => t.trim().toLowerCase());
+    for (const t of tags) {
+      const hit = names.find((n) => n.toLowerCase() === t);
+      if (hit) return hit;
+    }
+    return "Untagged";
+  }
   function pylonTicketsFor(row, kind) {
+    const isLine = kind.indexOf("inbound:") === 0;
     const list = (state.pylon || []).filter((ticket) => {
+      if (isLine) {
+        if (String(ticket.direction || "").trim().toLowerCase() !== "inbound") return false;
+        if (!pylonInWindow(pylonStampDay(ticket.created_at), row.timeframe)) return false;
+        return pylonInboundLineOf(ticket) === kind.slice("inbound:".length);
+      }
       // Open count is the current status snapshot (any created date), same as the grid cell.
       if (kind === "open") return String(ticket.current_state || "").trim().toLowerCase() === "waiting_on_eng";
-      if (!pylonInWindow(pylonCreatedDate(ticket.created_at), row.timeframe)) return false;
+      // Completed and TTR cells bucket by the day the ticket was resolved, same as the builder.
+      if (!pylonInWindow(pylonStampDay(ticket.resolved_at), row.timeframe)) return false;
       return pylonYes(ticket.was_waiting_on_sf_eng) && isTrue(ticket.resolved);
     });
     const ttrNum = (v) => (v == null || String(v).trim() === "" ? null : num(v));
@@ -1231,8 +1260,9 @@
     let sub = kind === "open"
       ? `Waiting on SF/Eng right now: ${list.length} ticket${list.length === 1 ? "" : "s"}`
       : `${row.timeframe}: ${list.length} ticket${list.length === 1 ? "" : "s"}`;
-    if (kind === "done" && gridN !== null && gridN !== list.length) sub += ` (the cell shows ${gridN})`;
-    if (kind !== "open") sub += ". This is the ticket's overall business-hours time from creation to close, not the time spent in Waiting on SF/Eng.";
+    const isLine = kind.indexOf("inbound:") === 0;
+    if ((kind === "done" || isLine) && gridN !== null && gridN !== list.length) sub += ` (the cell shows ${gridN})`;
+    if (kind !== "open" && !isLine) sub += ". This is the ticket's overall business-hours time from creation to close, not the time spent in Waiting on SF/Eng.";
     $("drawer-sub").textContent = sub;
     const body = $("drawer-body"); body.innerHTML = "";
     body.appendChild(el(`<div class="section-title">Tickets</div>`));
