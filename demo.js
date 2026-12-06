@@ -175,6 +175,11 @@
       [4, "SOLEMATE", "Production", "NEEDS_GLUING", "demo-upperline-4", "No", "Demo Patient Upperline A", "Demo Clinician G", "NEEDS_GLUING", "", "FALSE", 2, "Authorized", "9/7/2026", "8/26/2026", "9/26/2026", "9/28/2026", "FALSE", "wb-demo-upperline-4"],
       [5, "SOLEFORGE", "Production", "NEEDS_FINISHING", "demo-upperline-5", "No", "Demo Patient Upperline B", "Demo Clinician H", "NEEDS_FINISHING", "", "FALSE", 1, "Authorized", "9/8/2026", "8/27/2026", "9/27/2026", "9/28/2026", "FALSE", "wb-demo-upperline-5"],
     ],
+    [`${P} Curalta Day 1+ TAT`]: [
+      ["tat_business_day", "factory", "station_group", "station", "po_number", "shoe_order", "patient_name", "clinician_name", "sub_status", "rework_category", "is_rushed", "days_in_current_step", "authorization_status", "authorization_date", "go_live", "station_entered", "committed_delivery", "is_on_hold", "workbench_id"],
+      [4, "SOLEFORGE", "Printing", "PRINTING", "demo-curalta-4", "No", "Demo Patient Curalta A", "Demo Clinician K", "PRINTING", "", "FALSE", 1, "Authorized", "9/7/2026", "8/26/2026", "9/26/2026", "9/28/2026", "FALSE", "wb-demo-curalta-4"],
+      [1, "SOLEMATE", "Design", "DRAFT", "demo-curalta-1", "No", "Demo Patient Curalta B", "Demo Clinician L", "Foot Model Design", "", "FALSE", 0, "Authorized", "9/9/2026", "8/28/2026", "9/28/2026", "9/28/2026", "FALSE", "wb-demo-curalta-1"],
+    ],
     [`${P} Other Companies Day 3+`]: [
       ["company_name", "company_slug", "tat_business_day", "factory", "station_group", "station", "po_number", "shoe_order", "patient_name", "clinician_name", "sub_status", "rework_category", "is_rushed", "days_in_current_step", "authorization_status", "authorization_date", "go_live", "station_entered", "committed_delivery", "is_on_hold", "workbench_id"],
       ["Northwind Clinic", "northwind", 6, "SOLEMATE", "Production", "NEEDS_GLUING", "demo-other-nw-6", "No", "Demo Patient Northwind", "Demo Clinician I", "NEEDS_GLUING", "", "FALSE", 2, "Authorized", "9/9/2026", "8/28/2026", "9/20/2026", "9/28/2026", "FALSE", "wb-demo-other-nw-6"],

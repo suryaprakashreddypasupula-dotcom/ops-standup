@@ -11,6 +11,7 @@
  *   page 4b Hanger Day 3+ TAT      — same columns as the Sheet. Day 3 light,
  *           day 4 yellow, day 5 orange, more than 5 days red. PO opens workbench.
  *   page 4c Kempf Day 3+ TAT       — same rules as Hanger, its own tab.
+ *   page 4d Curalta Day 1+ TAT     — every Curalta WIP order from day 1.
  *   page 5  Company Volume Trends  — the present week only, from the tab that
  *           already has every week. A company opens its history, trend,
  *           next-week read and month totals.
@@ -70,6 +71,7 @@
     elizur: [], elizurCols: [],
     horizon: [], horizonCols: [],
     upperline: [], upperlineCols: [],
+    curalta: [], curaltaCols: [],
     others: [], othersCols: [],
     volume: [], volumeCols: [],
     handles: [], handleCols: [],
@@ -256,6 +258,7 @@
     const tElizur = findTab("Elizur Day 3+ TAT");
     const tHorizon = findTab("Horizon Day 3+ TAT");
     const tUpperline = findTab("Upperline Day 3+ TAT");
+    const tCuralta = findTab("Curalta Day 1+ TAT");
     const tOthers = findTab("Other Companies Day 3+");
     const tVolume = findTab("Company Volume Trends");
     const tHandles = findTab("Handle Colors");
@@ -269,7 +272,7 @@
     const wanted = [
       [tSummary, null], [tDel, null], [tDetail, null], [tNotes, null],
       [tOts, null], [tTat, null], [tPerson, null], [tHolds, null],
-      [tHanger, null], [tUnion, null], [tFormotion, null], [tElizur, null], [tHorizon, null], [tUpperline, null], [tOthers, null],
+      [tHanger, null], [tUnion, null], [tFormotion, null], [tElizur, null], [tHorizon, null], [tUpperline, null], [tCuralta, null], [tOthers, null],
       [tVolume, null], [tHandles, null], [tQuality, null], [tPylon, null],
     ].filter((pair) => pair[0]);
     const ranges = wanted.map(([tab, cols]) => "ranges=" + encodeURIComponent(rangeOf(tab, cols)));
@@ -319,6 +322,9 @@
     const upperline = toObjects(byTab[tUpperline] || []);
     state.upperline = upperline.rows;
     state.upperlineCols = upperline.cols;
+    const curalta = toObjects(byTab[tCuralta] || []);
+    state.curalta = curalta.rows;
+    state.curaltaCols = curalta.cols;
     const others = toObjects(byTab[tOthers] || []);
     state.others = others.rows;
     state.othersCols = others.cols;
@@ -2454,8 +2460,9 @@
     const dayCol = tatDayColumn(cols, rows);
     const toneOf = (r) => tatTone(dayCol ? tatDayValue(r[dayCol]) : null);
     const count = (tone) => rows.filter((r) => toneOf(r) === tone).length;
+    const early = dayCol ? rows.filter((r) => { const n = tatDayValue(r[dayCol]); return n != null && n < 3; }).length : 0;
     const legend = dayCol
-      ? `${count("tat-3")} on day 3 · ${count("tat-4")} on day 4 · ${count("tat-5")} on day 5 · ${count("tat-over")} past day 5. Click a PO to open its workbench.`
+      ? `${early ? `${early} on day 1–2 · ` : ""}${count("tat-3")} on day 3 · ${count("tat-4")} on day 4 · ${count("tat-5")} on day 5 · ${count("tat-over")} past day 5. Click a PO to open its workbench.`
       : "Click a PO to open its workbench.";
     host.appendChild(el(`<div class="page-head"><h2>${esc(title)}</h2><span class="legend">${legend}</span></div>`));
     const swatch = el(
@@ -2546,13 +2553,14 @@
       ["elizur", /elizur/i],
       ["horizon", /horizon/i],
       ["upperline", /upperline/i],
+      ["curalta", /curalta/i],
     ];
     const hit = pages.find(([, re]) => re.test(company || ""));
     return hit ? hit[0] : "others";
   }
   function listedTatRows() {
     return []
-      .concat(state.hanger, state.union, state.formotion, state.elizur, state.horizon, state.upperline)
+      .concat(state.hanger, state.union, state.formotion, state.elizur, state.horizon, state.upperline, state.curalta)
       .concat((state.others || []).filter((r) => !othersSkipped(r)));
   }
   function holdAsTatRow(hold, cols) {
@@ -2597,6 +2605,7 @@
   function renderElizur() { renderCompanyTat("page-elizur", state.elizur, state.elizurCols, "Elizur Day 3+ TAT", "elizur"); }
   function renderHorizon() { renderCompanyTat("page-horizon", state.horizon, state.horizonCols, "Horizon Day 3+ TAT", "horizon"); }
   function renderUpperline() { renderCompanyTat("page-upperline", state.upperline, state.upperlineCols, "Upperline Day 3+ TAT", "upperline"); }
+  function renderCuralta() { renderCompanyTat("page-curalta", state.curalta, state.curaltaCols, "Curalta Day 1+ TAT", "curalta"); }
 
   const OTHERS_COMPANY_KEY = "ops-standup:othersCompany";
   function othersCell(row, name) {
@@ -3709,6 +3718,7 @@
     $("page-elizur").hidden = p !== "elizur";
     $("page-horizon").hidden = p !== "horizon";
     $("page-upperline").hidden = p !== "upperline";
+    $("page-curalta").hidden = p !== "curalta";
     $("page-others").hidden = p !== "others";
     $("page-volume").hidden = p !== "volume";
     $("page-handles").hidden = p !== "handles";
@@ -3738,7 +3748,7 @@
       $("pack-title").textContent = state.title;
       $("user").textContent = state.user; $("signout").hidden = false;
       await fillPackMenu();
-      renderSummary(); renderDelinquency(); renderOts(); renderTatReport(); renderPeople(); renderHolds(); renderHanger(); renderUnion(); renderFormotion(); renderElizur(); renderHorizon(); renderUpperline(); renderOthers(); renderVolume(); renderHandles();
+      renderSummary(); renderDelinquency(); renderOts(); renderTatReport(); renderPeople(); renderHolds(); renderHanger(); renderUnion(); renderFormotion(); renderElizur(); renderHorizon(); renderUpperline(); renderCuralta(); renderOthers(); renderVolume(); renderHandles();
       showPage(state.delinquency.length && !state.summary.length ? "delinquency" : "summary");
     } catch (e) {
       err.textContent = e.message; err.hidden = false;
@@ -3897,7 +3907,7 @@
       link.hidden = false;
     }
     $("pack-title").textContent = state.title;
-    renderSummary(); renderDelinquency(); renderOts(); renderTatReport(); renderPeople(); renderHolds(); renderHanger(); renderUnion(); renderFormotion(); renderElizur(); renderHorizon(); renderUpperline(); renderOthers(); renderVolume(); renderHandles();
+    renderSummary(); renderDelinquency(); renderOts(); renderTatReport(); renderPeople(); renderHolds(); renderHanger(); renderUnion(); renderFormotion(); renderElizur(); renderHorizon(); renderUpperline(); renderCuralta(); renderOthers(); renderVolume(); renderHandles();
   }
   async function openNight(id) {
     const btn = $("pack-pick");
