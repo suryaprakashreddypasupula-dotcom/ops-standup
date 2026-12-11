@@ -4,13 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
-  <title>Ops Standup</title>
-  <link rel="stylesheet" href="styles.css?v=31">
+  <title>Ops Standup (Insoles)</title>
+  <link rel="stylesheet" href="styles.css?v=32">
 </head>
 <body>
   <header class="topbar">
     <div class="topbar-row">
-      <div class="brand">Ops Standup</div>
+      <div class="mode-switch" id="mode-switch" role="tablist" aria-label="Standup dashboard">
+        <button type="button" class="mode-btn active" data-mode="insoles" role="tab" aria-selected="true">Ops Standup (Insoles)</button>
+        <button type="button" class="mode-btn" data-mode="afo" role="tab" aria-selected="false">Ops Standup AFO</button>
+      </div>
       <div class="spacer"></div>
       <div class="pack" id="pack-title"></div>
       <div class="pack-cal" id="pack-cal" hidden>
@@ -46,6 +49,13 @@
       <button class="tab" data-page="others">Other Companies Day 3+</button>
       <button class="tab" data-page="volume">Company Volume Trends</button>
       <button class="tab" data-page="handles">Handle Colors</button>
+    </nav>
+    <nav class="tabs" id="tabs-afo" hidden>
+      <button class="tab active" data-page="afo-summary">AFO Summary</button>
+      <button class="tab" data-page="afo-submitted">AFO Submitted</button>
+      <button class="tab" data-page="afo-authorized">AFO Authorized</button>
+      <button class="tab" data-page="afo-completed">AFO Completed</button>
+      <button class="tab" data-page="afo-notes">AFO Notes</button>
     </nav>
   </header>
 
@@ -176,6 +186,11 @@
     <section class="page" id="page-others" hidden></section>
     <section class="page" id="page-volume" hidden></section>
     <section class="page" id="page-handles" hidden></section>
+    <section class="page" id="page-afo-summary" hidden></section>
+    <section class="page" id="page-afo-submitted" hidden></section>
+    <section class="page" id="page-afo-authorized" hidden></section>
+    <section class="page" id="page-afo-completed" hidden></section>
+    <section class="page" id="page-afo-notes" hidden></section>
   </main>
 
   <aside class="drawer" id="drawer" hidden>
@@ -193,8 +208,8 @@
   <div class="toast" id="toast" hidden></div>
 
   <script src="config.js?v=1"></script>
-  <script src="demo.js?v=34"></script>
-  <script src="app.js?v=60"></script>
+  <script src="demo.js?v=35"></script>
+  <script src="app.js?v=61"></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </body>
 </html>

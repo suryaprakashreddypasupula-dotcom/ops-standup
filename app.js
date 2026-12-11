@@ -76,6 +76,18 @@
     volume: [], volumeCols: [],
     handles: [], handleCols: [],
     handleCompany: "",
+    mode: "insoles",
+    insolesPage: "summary",
+    afoPage: "afo-summary",
+    afo: {
+      loaded: false, loading: false, error: "",
+      sheetId: "", title: "", tabs: [], packs: [],
+      summary: [], summaryCols: [],
+      submitted: [], submittedCols: [],
+      authorized: [], authorizedCols: [],
+      completed: [], completedCols: [],
+      notes: [], notesCols: [],
+    },
     page: "summary",
   };
 
@@ -3701,9 +3713,318 @@
     host.appendChild(download);
   }
 
+  // ───────────────────────── AFO (CPO Willowbrook) ─────────────────────────
+  function findAfoTab(suffix) {
+    return state.afo.tabs.find((t) => t === suffix) || state.afo.tabs.find((t) => t.endsWith(" " + suffix)) || null;
+  }
+
+  async function latestAfoId() {
+    if (state.demo) return "demo-afo";
+    const q = "mimeType='application/vnd.google-apps.spreadsheet' and trashed=false and name contains 'CPO Willowbrook'";
+    const url = "https://www.googleapis.com/drive/v3/files?pageSize=20&orderBy=createdTime desc"
+      + "&fields=files(id,name,createdTime)&supportsAllDrives=true&includeItemsFromAllDrives=true"
+      + "&q=" + encodeURIComponent(q);
+    const data = await api(url);
+    const files = (data.files || []).filter((f) => /CPO Willowbrook/i.test(f.name || ""));
+    files.sort((a, b) => String(b.createdTime || "").localeCompare(String(a.createdTime || "")));
+    if (!files.length) return "";
+    const looksLikeAfo = (tabs) => tabs.some((t) =>
+      t === "AFO Submitted" || t === "AFO Authorized" || t === "AFO Completed" || t === "AFO Notes"
+      || t === "CPO Summary" || t.endsWith(" CPO Summary")
+    );
+    for (const f of files) {
+      try {
+        const meta = await api(`${SHEETS_API}/${f.id}?fields=sheets.properties.title`);
+        const tabs = (meta.sheets || []).map((s) => s.properties.title);
+        if (looksLikeAfo(tabs)) return f.id;
+      } catch (_) {}
+    }
+    return files[0].id;
+  }
+
+  async function listAfoPacks() {
+    if (state.demo) {
+      return state.afo.sheetId ? [{ id: state.afo.sheetId, label: packNightLabel(state.afo.title), date: packNightDate(state.afo.title, "") }] : [];
+    }
+    const q = "mimeType='application/vnd.google-apps.spreadsheet' and trashed=false and name contains 'CPO Willowbrook'";
+    const url = "https://www.googleapis.com/drive/v3/files?pageSize=40&orderBy=createdTime desc"
+      + "&fields=files(id,name,createdTime)&supportsAllDrives=true&includeItemsFromAllDrives=true"
+      + "&q=" + encodeURIComponent(q);
+    const data = await api(url);
+    const files = (data.files || []).filter((f) => /^\d{1,2}_\d{1,2}\s+CPO Willowbrook\b/i.test(String(f.name || "").trim()));
+    files.sort((a, b) => String(b.createdTime || "").localeCompare(String(a.createdTime || "")));
+    const seen = new Set();
+    const packs = [];
+    files.forEach((f) => {
+      const label = packNightLabel(f.name);
+      if (seen.has(label)) return;
+      seen.add(label);
+      packs.push({ id: f.id, label: label, date: packNightDate(f.name, f.createdTime) });
+    });
+    return packs;
+  }
+
+  async function loadAfoSheet(sheetId) {
+    const afo = state.afo;
+    afo.sheetId = sheetId;
+    afo.error = "";
+    if (state.demo && window.OPS_STANDUP_DEMO && window.OPS_STANDUP_DEMO.afo) {
+      const d = window.OPS_STANDUP_DEMO.afo;
+      afo.title = d.title || "12_10 CPO Willowbrook";
+      afo.tabs = Object.keys(d.tabs || {});
+      const readDemo = (suffix) => {
+        const name = findAfoTab(suffix);
+        return name ? toObjects(d.tabs[name] || [], name) : { cols: [], rows: [] };
+      };
+      const sum = readDemo("CPO Summary"); afo.summary = sum.rows; afo.summaryCols = sum.cols;
+      const sub = readDemo("AFO Submitted"); afo.submitted = sub.rows; afo.submittedCols = sub.cols;
+      const auth = readDemo("AFO Authorized"); afo.authorized = auth.rows; afo.authorizedCols = auth.cols;
+      const comp = readDemo("AFO Completed"); afo.completed = comp.rows; afo.completedCols = comp.cols;
+      const notes = readDemo("AFO Notes"); afo.notes = notes.rows; afo.notesCols = notes.cols;
+      afo.loaded = true;
+      return;
+    }
+    const meta = await api(`${SHEETS_API}/${sheetId}?fields=properties.title,sheets.properties.title`);
+    afo.title = (meta.properties && meta.properties.title) || "CPO Willowbrook";
+    afo.tabs = (meta.sheets || []).map((s) => s.properties.title);
+    const tSummary = findAfoTab("CPO Summary");
+    const tSub = findAfoTab("AFO Submitted");
+    const tAuth = findAfoTab("AFO Authorized");
+    const tComp = findAfoTab("AFO Completed");
+    const tNotes = findAfoTab("AFO Notes");
+    const wanted = [tSummary, tSub, tAuth, tComp, tNotes].filter(Boolean);
+    const byTab = {};
+    if (wanted.length) {
+      const ranges = wanted.map((t) => "ranges=" + encodeURIComponent(quoteTab(t))).join("&");
+      const batch = await api(`${SHEETS_API}/${sheetId}/values:batchGet?${ranges}&valueRenderOption=FORMATTED_VALUE`);
+      (batch.valueRanges || []).forEach((vr, i) => { byTab[wanted[i]] = vr.values || []; });
+    }
+    const sum = toObjects(byTab[tSummary] || [], tSummary); afo.summary = sum.rows; afo.summaryCols = sum.cols;
+    const sub = toObjects(byTab[tSub] || [], tSub); afo.submitted = sub.rows; afo.submittedCols = sub.cols;
+    const auth = toObjects(byTab[tAuth] || [], tAuth); afo.authorized = auth.rows; afo.authorizedCols = auth.cols;
+    const comp = toObjects(byTab[tComp] || [], tComp); afo.completed = comp.rows; afo.completedCols = comp.cols;
+    const notes = toObjects(byTab[tNotes] || [], tNotes); afo.notes = notes.rows; afo.notesCols = notes.cols;
+    afo.loaded = true;
+  }
+
+  function renderAfoSummary() {
+    const host = $("page-afo-summary"); host.innerHTML = "";
+    const afo = state.afo;
+    if (afo.loading) { host.appendChild(el(`<div class="empty">Loading CPO Willowbrook workbook…</div>`)); return; }
+    if (afo.error) { host.appendChild(el(`<div class="empty">${esc(afo.error)}</div>`)); return; }
+    if (!afo.sheetId) { host.appendChild(el(`<div class="empty">No CPO Willowbrook workbook found in Drive yet. Tonight's run will create it with CPO Summary and the AFO tabs.</div>`)); return; }
+    if (!afo.summary.length) { host.appendChild(el(`<div class="empty">No CPO Summary tab in ${esc(afo.title)}.</div>`)); return; }
+    const cols = afo.summaryCols.filter((c) => !isNoteHeader(c));
+    host.appendChild(el(`<div class="page-head"><h2>${esc(findAfoTab("CPO Summary") || "AFO Summary")}</h2><span class="legend">${afo.summary.length} rows</span></div>`));
+    const wrap = el(`<div class="grid-wrap"></div>`);
+    const table = el(`<table class="grid"><thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody></tbody></table>`);
+    const tb = table.querySelector("tbody");
+    afo.summary.forEach((r) => {
+      const tr = document.createElement("tr");
+      cols.forEach((c) => {
+        const td = document.createElement("td");
+        const v = r[c];
+        td.textContent = v == null ? "" : v;
+        if (c === "value" && num(v) !== null) td.className = "num";
+        else if (c === "metric") td.className = "text";
+        tr.appendChild(td);
+      });
+      tb.appendChild(tr);
+    });
+    wrap.appendChild(table);
+    host.appendChild(wrap);
+  }
+
+  function renderAfoTable(hostId, tabSuffix, cols, rows, isAuth) {
+    const host = $(hostId); host.innerHTML = "";
+    const afo = state.afo;
+    if (afo.loading) { host.appendChild(el(`<div class="empty">Loading CPO Willowbrook workbook…</div>`)); return; }
+    if (afo.error) { host.appendChild(el(`<div class="empty">${esc(afo.error)}</div>`)); return; }
+    if (!afo.sheetId) { host.appendChild(el(`<div class="empty">No CPO Willowbrook workbook found in Drive yet. Tonight's run will create it with ${esc(tabSuffix)}.</div>`)); return; }
+    const title = findAfoTab(tabSuffix) || tabSuffix;
+    const head = el(`<div class="page-head"><h2>${esc(title)}</h2></div>`);
+    const toolbar = el(`<div class="afo-toolbar"></div>`);
+    const countBadge = el(`<span class="afo-badge">${rows.length} ${rows.length === 1 ? "order" : "orders"}</span>`);
+    toolbar.appendChild(countBadge);
+    if (isAuth && rows.length) {
+      const overCol = cols.find((c) => /over\s*8\s*bd/i.test(c));
+      if (overCol) {
+        const overN = rows.filter((r) => pylonYes(r[overCol]) || isTrue(r[overCol])).length;
+        if (overN > 0) toolbar.appendChild(el(`<span class="afo-badge warn">${overN} over 8 BD</span>`));
+      }
+    }
+    let query = "";
+    const search = el(`<input type="search" class="afo-search" placeholder="Filter PO, company, patient, status…" aria-label="Filter ${esc(title)}">`);
+    toolbar.appendChild(search);
+    head.appendChild(toolbar);
+    host.appendChild(head);
+
+    if (!rows.length) {
+      host.appendChild(el(`<div class="empty">No rows in ${esc(title)} for ${esc(afo.title)}.</div>`));
+      return;
+    }
+
+    const wrap = el(`<div class="grid-wrap"></div>`);
+    const table = el(`<table class="grid"><thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody></tbody></table>`);
+    const tb = table.querySelector("tbody");
+    const overCol = isAuth ? cols.find((c) => /over\s*8\s*bd/i.test(c)) : null;
+
+    const paint = () => {
+      tb.innerHTML = "";
+      const q = query.trim().toLowerCase();
+      const filtered = q
+        ? rows.filter((r) => cols.some((c) => String(r[c] == null ? "" : r[c]).toLowerCase().includes(q)))
+        : rows;
+      countBadge.textContent = q
+        ? `${filtered.length} of ${rows.length} orders`
+        : `${rows.length} ${rows.length === 1 ? "order" : "orders"}`;
+      if (!filtered.length) {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `<td colspan="${cols.length}" class="empty">No matching orders.</td>`;
+        tb.appendChild(tr);
+        return;
+      }
+      filtered.forEach((r) => {
+        const tr = document.createElement("tr");
+        if (overCol && (pylonYes(r[overCol]) || isTrue(r[overCol]))) tr.classList.add("afo-over-sla");
+        cols.forEach((c) => {
+          const td = document.createElement("td");
+          const v = r[c];
+          td.textContent = v == null ? "" : v;
+          if (/business days/i.test(c) && num(v) !== null) td.className = "num";
+          tr.appendChild(td);
+        });
+        tb.appendChild(tr);
+      });
+    };
+    search.addEventListener("input", () => { query = search.value; paint(); });
+    paint();
+    wrap.appendChild(table);
+    host.appendChild(wrap);
+  }
+
+  function renderAfoNotes() {
+    const host = $("page-afo-notes"); host.innerHTML = "";
+    const afo = state.afo;
+    if (afo.loading) { host.appendChild(el(`<div class="empty">Loading CPO Willowbrook workbook…</div>`)); return; }
+    if (afo.error) { host.appendChild(el(`<div class="empty">${esc(afo.error)}</div>`)); return; }
+    if (!afo.sheetId) { host.appendChild(el(`<div class="empty">No CPO Willowbrook workbook found in Drive yet.</div>`)); return; }
+    const title = findAfoTab("AFO Notes") || "AFO Notes";
+    host.appendChild(el(`<div class="page-head"><h2>${esc(title)}</h2></div>`));
+    if (!afo.notes.length) { host.appendChild(el(`<div class="empty">No notes in ${esc(title)}.</div>`)); return; }
+    const cols = afo.notesCols;
+    const wrap = el(`<div class="grid-wrap"></div>`);
+    const table = el(`<table class="grid"><thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody></tbody></table>`);
+    const tb = table.querySelector("tbody");
+    afo.notes.forEach((r) => {
+      const tr = document.createElement("tr");
+      cols.forEach((c) => {
+        const td = document.createElement("td");
+        td.textContent = r[c] == null ? "" : r[c];
+        tr.appendChild(td);
+      });
+      tb.appendChild(tr);
+    });
+    wrap.appendChild(table);
+    host.appendChild(wrap);
+  }
+
+  function renderAfoAll() {
+    renderAfoSummary();
+    renderAfoTable("page-afo-submitted", "AFO Submitted", state.afo.submittedCols, state.afo.submitted, false);
+    renderAfoTable("page-afo-authorized", "AFO Authorized", state.afo.authorizedCols, state.afo.authorized, true);
+    renderAfoTable("page-afo-completed", "AFO Completed", state.afo.completedCols, state.afo.completed, false);
+    renderAfoNotes();
+  }
+
+  async function ensureAfoLoaded() {
+    const afo = state.afo;
+    if (afo.loaded || afo.loading) return;
+    afo.loading = true;
+    afo.error = "";
+    renderAfoAll();
+    try {
+      const id = await latestAfoId();
+      if (id) {
+        await loadAfoSheet(id);
+        try {
+          const packs = await listAfoPacks();
+          if (afo.sheetId && !packs.some((p) => p.id === afo.sheetId)) {
+            packs.unshift({ id: afo.sheetId, label: packNightLabel(afo.title), date: packNightDate(afo.title, "") });
+          }
+          afo.packs = packs;
+        } catch (_) {
+          afo.packs = afo.sheetId ? [{ id: afo.sheetId, label: packNightLabel(afo.title), date: packNightDate(afo.title, "") }] : [];
+        }
+      } else {
+        afo.loaded = true;
+      }
+    } catch (e) {
+      afo.error = e.message || "Could not load the CPO Willowbrook workbook.";
+    } finally {
+      afo.loading = false;
+      renderAfoAll();
+      syncTopbarForMode();
+    }
+  }
+
+  function activePacks() {
+    return state.mode === "afo" ? state.afo.packs : nightPacks;
+  }
+  function activeSheetId() {
+    return state.mode === "afo" ? state.afo.sheetId : state.sheetId;
+  }
+  function activeTitle() {
+    return state.mode === "afo" ? (state.afo.title || "CPO Willowbrook") : state.title;
+  }
+  function syncTopbarForMode() {
+    const signedIn = $("gate").hidden;
+    document.querySelectorAll(".mode-btn").forEach((b) => {
+      const on = b.dataset.mode === state.mode;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    document.title = state.mode === "afo" ? "Ops Standup AFO" : "Ops Standup (Insoles)";
+    if (!signedIn) return;
+    $("tabs").hidden = state.mode !== "insoles";
+    $("tabs-afo").hidden = state.mode !== "afo";
+    $("pack-title").textContent = activeTitle();
+    const link = $("sheet-link");
+    if (!state.demo && activeSheetId()) {
+      link.href = `https://docs.google.com/spreadsheets/d/${activeSheetId()}`;
+      link.hidden = false;
+    } else {
+      link.hidden = true;
+    }
+    const packs = activePacks();
+    const current = packs.find((p) => p.id === activeSheetId());
+    if (current && current.date) calMonth = new Date(Date.UTC(current.date.getUTCFullYear(), current.date.getUTCMonth(), 1));
+    paintPackPill();
+    $("pack-cal").hidden = !packs.length;
+    closePackPop();
+  }
+
+  async function setMode(mode) {
+    if (mode !== "insoles" && mode !== "afo") return;
+    state.mode = mode;
+    closeDrawer();
+    closePackPop();
+    syncTopbarForMode();
+    if ($("gate").hidden) {
+      if (mode === "afo") {
+        showPage(state.afoPage || "afo-summary");
+        await ensureAfoLoaded();
+      } else {
+        showPage(state.insolesPage || "summary");
+      }
+    }
+  }
+
   // ───────────────────────── shell ─────────────────────────
   function showPage(p) {
     state.page = p;
+    if (p.indexOf("afo-") === 0) state.afoPage = p;
+    else state.insolesPage = p;
     document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b.dataset.page === p));
     $("page-summary").hidden = p !== "summary";
     $("page-delinquency").hidden = p !== "delinquency";
@@ -3722,6 +4043,11 @@
     $("page-others").hidden = p !== "others";
     $("page-volume").hidden = p !== "volume";
     $("page-handles").hidden = p !== "handles";
+    $("page-afo-summary").hidden = p !== "afo-summary";
+    $("page-afo-submitted").hidden = p !== "afo-submitted";
+    $("page-afo-authorized").hidden = p !== "afo-authorized";
+    $("page-afo-completed").hidden = p !== "afo-completed";
+    $("page-afo-notes").hidden = p !== "afo-notes";
   }
 
   async function start(sheetId) {
@@ -3744,12 +4070,18 @@
         const link = $("sheet-link"); link.href = `https://docs.google.com/spreadsheets/d/${sheetId}`; link.hidden = false;
       }
 
-      $("gate").hidden = true; $("tabs").hidden = false;
-      $("pack-title").textContent = state.title;
+      $("gate").hidden = true;
       $("user").textContent = state.user; $("signout").hidden = false;
       await fillPackMenu();
       renderSummary(); renderDelinquency(); renderOts(); renderTatReport(); renderPeople(); renderHolds(); renderHanger(); renderUnion(); renderFormotion(); renderElizur(); renderHorizon(); renderUpperline(); renderCuralta(); renderOthers(); renderVolume(); renderHandles();
-      showPage(state.delinquency.length && !state.summary.length ? "delinquency" : "summary");
+      state.insolesPage = state.delinquency.length && !state.summary.length ? "delinquency" : "summary";
+      syncTopbarForMode();
+      if (state.mode === "afo") {
+        showPage(state.afoPage || "afo-summary");
+        await ensureAfoLoaded();
+      } else {
+        showPage(state.insolesPage);
+      }
     } catch (e) {
       err.textContent = e.message; err.hidden = false;
     } finally {
@@ -3829,8 +4161,10 @@
   function paintPackPill() {
     const btn = $("pack-pick");
     if (!btn) return;
-    const pack = nightPacks.find((p) => p.id === state.sheetId);
-    btn.textContent = pack ? pack.label : packNightLabel(state.title);
+    const packs = activePacks();
+    const id = activeSheetId();
+    const pack = packs.find((p) => p.id === id);
+    btn.textContent = pack ? pack.label : packNightLabel(activeTitle());
   }
   function closePackPop() {
     const pop = $("pack-pop");
@@ -3842,6 +4176,8 @@
     const grid = $("pack-grid");
     const label = $("pack-month");
     if (!grid || !calMonth) return;
+    const packs = activePacks();
+    const curId = activeSheetId();
     label.textContent = calMonth.toLocaleString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
     const year = calMonth.getUTCFullYear();
     const month = calMonth.getUTCMonth();
@@ -3851,16 +4187,16 @@
     for (let i = 0; i < firstDow; i++) grid.appendChild(el(`<span class="pack-empty"></span>`));
     for (let day = 1; day <= days; day++) {
       const key = utcKey(new Date(Date.UTC(year, month, day)));
-      const pack = nightPacks.find((p) => p.date && utcKey(p.date) === key);
+      const pack = packs.find((p) => p.date && utcKey(p.date) === key);
       if (!pack) {
         grid.appendChild(el(`<span class="pack-day">${day}</span>`));
         continue;
       }
-      const b = el(`<button type="button" class="pack-day${pack.id === state.sheetId ? " on" : ""}">${day}</button>`);
+      const b = el(`<button type="button" class="pack-day${pack.id === curId ? " on" : ""}">${day}</button>`);
       b.onclick = (e) => { e.stopPropagation(); closePackPop(); openNight(pack.id); };
       grid.appendChild(b);
     }
-    const months = nightPacks.filter((p) => p.date).map((p) => p.date.getUTCFullYear() * 12 + p.date.getUTCMonth());
+    const months = packs.filter((p) => p.date).map((p) => p.date.getUTCFullYear() * 12 + p.date.getUTCMonth());
     const cur = year * 12 + month;
     $("pack-prev").disabled = !months.some((n) => n < cur);
     $("pack-next").disabled = !months.some((n) => n > cur);
@@ -3878,7 +4214,7 @@
     pop.hidden = !opening;
     btn.setAttribute("aria-expanded", opening ? "true" : "false");
     if (!opening) return;
-    const current = nightPacks.find((p) => p.id === state.sheetId);
+    const current = activePacks().find((p) => p.id === activeSheetId());
     if (current && current.date) calMonth = new Date(Date.UTC(current.date.getUTCFullYear(), current.date.getUTCMonth(), 1));
     renderPackCalendar();
   }
@@ -3911,6 +4247,26 @@
   }
   async function openNight(id) {
     const btn = $("pack-pick");
+    if (state.mode === "afo") {
+      if (!btn || !id || id === state.afo.sheetId) return;
+      const previous = state.afo.sheetId;
+      const stay = state.afoPage || "afo-summary";
+      btn.disabled = true;
+      closeDrawer();
+      try {
+        await loadAfoSheet(id);
+        renderAfoAll();
+        syncTopbarForMode();
+        showPage(stay);
+      } catch (e) {
+        toast(e.message || "Could not open that night", true);
+        try { await loadAfoSheet(previous); renderAfoAll(); syncTopbarForMode(); showPage(stay); } catch (_) {}
+      } finally {
+        btn.disabled = false;
+        paintPackPill();
+      }
+      return;
+    }
     if (!btn || !id || id === state.sheetId) return;
     const previous = state.sheetId;
     const stay = state.page;
@@ -3953,6 +4309,7 @@
       const cal = $("pack-cal");
       if (cal && !cal.hidden && !cal.contains(e.target)) closePackPop();
     });
+    document.querySelectorAll(".mode-btn").forEach((b) => { b.onclick = () => setMode(b.dataset.mode); });
     document.querySelectorAll(".tab").forEach((b) => { b.onclick = () => showPage(b.dataset.page); });
     $("drawer-close").onclick = closeDrawer; $("scrim").onclick = closeDrawer;
     document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closePackPop(); closeDrawer(); } });

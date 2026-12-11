@@ -445,5 +445,35 @@
       }
       throw new Error("demo: unhandled " + url);
     },
+    afo: {
+      title: "12_10 CPO Willowbrook",
+      tabs: {
+        "12_10 CPO Summary": [
+          ["timeframe", "factory", "category", "metric", "value"],
+          ["Last 2d", "CPO_WILLOWBROOK", "OTD", "Total Completed", 4],
+          ["Last 2d", "CPO_WILLOWBROOK", "OTD", "OTS %", 100],
+          ["Last 2d", "CPO_WILLOWBROOK", "Quality", "First Pass Yield %", 100],
+        ],
+        "AFO Submitted": [
+          ["PO", "Company", "Patient", "Product type", "Side", "Submitted", "Clinician", "Cast", "Cast tracking ID", "Current status", "Order ID"],
+          ["AFO-1001", "Sample Clinic A", "Demo Patient 1", "Thermoplastic AFO", "Left", "2026-12-10 09:15", "Dr. Sample", "3D Scan", "", "Draft", "ord-afo-1"],
+          ["AFO-1002", "Sample Clinic B", "Demo Patient 2", "SMO (Plastic)", "Bilateral", "2026-12-09 14:40", "Dr. Example", "Cast mailed", "1Z999AA101", "Pre-routing", "ord-afo-2"],
+        ],
+        "AFO Authorized": [
+          ["PO", "Company", "Patient", "Product type", "Side", "Authorized (CT)", "Submitted", "Clinician", "Current status", "Cast", "Cast tracking ID", "Business days after authorization", "Over 8 BD", "Ship ETA", "Status changed (CT)", "Order ID"],
+          ["AFO-0994", "Sample Clinic A", "Demo Patient 3", "Thermoplastic AFO", "Right", "2026-11-26 11:00", "2026-11-25 16:20", "Dr. Sample", "Fabrication", "3D Scan", "", 10, "Y", "2026-12-12", "2026-12-09 10:12", "ord-afo-3"],
+          ["AFO-0998", "Sample Clinic C", "Demo Patient 4", "Double Upright AFO", "Left", "2026-12-05 08:30", "2026-12-04 15:05", "Dr. Example", "CAD Mod", "3D Scan", "", 4, "N", "2026-12-16", "2026-12-08 13:45", "ord-afo-4"],
+        ],
+        "AFO Completed": [
+          ["PO", "Company", "Patient", "Product type", "Side", "Authorized (CT)", "Submitted", "Clinician", "Shipping tracking ID", "Cast", "Cast tracking ID", "Shipped / completed (CT)", "QC inspector", "Business days auth → complete", "Order ID"],
+          ["AFO-0980", "Sample Clinic B", "Demo Patient 5", "Thermoplastic AFO (Pediatric)", "Bilateral", "2026-11-28 09:00", "2026-11-27 12:10", "Dr. Sample", "1Z999BB202", "3D Scan", "", "2026-12-09 16:00", "Sample QC", 7, "ord-afo-5"],
+        ],
+        "AFO Notes": [
+          ["Field", "Meaning"],
+          ["Cast", "3D Scan or physical cast mailed to Willowbrook."],
+          ["Over 8 BD", "Y when business days after authorization exceed the 8-BD SLA."],
+        ],
+      },
+    },
   };
 })();
