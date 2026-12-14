@@ -4035,7 +4035,7 @@
     },
     "wbr-printing": {
       label: "Printing",
-      intro: "Print farm. Queue health, print turnaround, and scrap at the printer.",
+      intro: "Print farm. Print queue and post-print QA, print turnaround, and scrap at the printer.",
       kpis: [
         { name: "Printing TAT P99 (BD)", label: "Printing TAT P99", unit: "BD", kind: "bd", lowerBetter: true },
         { name: "Printing Compliance %", label: "Printing compliance", unit: "%", kind: "pct", lowerBetter: false },
@@ -4050,7 +4050,7 @@
     },
     "wbr-production": {
       label: "Production",
-      intro: "Post-print QA, gluing, finishing and QC. Step-by-step backlog and the rejects found on the floor.",
+      intro: "Gluing, finishing and QC. Step-by-step backlog and the rejects found on the floor.",
       kpis: [
         { name: "Production TAT P99 (BD)", label: "Production TAT P99", unit: "BD", kind: "bd", lowerBetter: true },
         { name: "Production Compliance %", label: "Production compliance", unit: "%", kind: "pct", lowerBetter: false },
@@ -4515,8 +4515,11 @@
         const f = String(r.factory || "").trim();
         if (!WBR_FACTORIES.includes(f)) return;
         const group = String(r.station_group || r.station || "").trim();
-        if (groups && !groups.includes(group)) return;
         const status = String(r.status || "").trim();
+        // Post-print QA sits in the Production group on the Sheet, but the
+        // print team owns it. Team pages use the owning team, not the group.
+        const owner = (group === "Production" && status === "POST_PRINT_QA") ? "Printing" : group;
+        if (groups && !groups.includes(owner)) return;
         // Production is always split by step. A team page (one or two groups)
         // also shows each status so the lead sees their own queue.
         const splitByStep = group === "Production" || (groups && status);
