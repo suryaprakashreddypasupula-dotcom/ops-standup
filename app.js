@@ -3804,8 +3804,14 @@
     if (wanted.length) {
       const ranges = wanted.map((t) => "ranges=" + encodeURIComponent(quoteTab(t))).join("&");
       const batch = await api(`${SHEETS_API}/${sheetId}/values:batchGet?${ranges}&valueRenderOption=FORMATTED_VALUE`);
-      (batch.valueRanges || []).forEach((vr, i) => { byTab[wanted[i]] = vr.values || []; });
+      // Map by the returned range name, like loadSheet does, so order never matters.
+      (batch.valueRanges || []).forEach((vr, i) => {
+        const name = vr.range ? vr.range.split("!")[0].replace(/^'|'$/g, "").replace(/''/g, "'") : wanted[i];
+        byTab[name] = vr.values || [];
+      });
+      wanted.forEach((t, i) => { if (!(t in byTab) && batch.valueRanges && batch.valueRanges[i]) byTab[t] = batch.valueRanges[i].values || []; });
     }
+    afo.diag = wanted.map((t) => `${t}: ${(byTab[t] || []).length} row${(byTab[t] || []).length === 1 ? "" : "s"}`).join(" · ");
     const sum = toObjects(byTab[tSummary] || [], tSummary); afo.summary = sum.rows; afo.summaryCols = sum.cols;
     const sub = toObjects(byTab[tSub] || [], tSub); afo.submitted = sub.rows; afo.submittedCols = sub.cols;
     const auth = toObjects(byTab[tAuth] || [], tAuth); afo.authorized = auth.rows; afo.authorizedCols = auth.cols;
@@ -3820,7 +3826,12 @@
     if (afo.loading) { host.appendChild(el(`<div class="empty">Loading CPO Willowbrook workbook…</div>`)); return; }
     if (afo.error) { host.appendChild(el(`<div class="empty">${esc(afo.error)}</div>`)); return; }
     if (!afo.sheetId) { host.appendChild(el(`<div class="empty">No CPO Willowbrook workbook found in Drive yet. Tonight's run will create it with CPO Summary and the AFO tabs.</div>`)); return; }
-    if (!afo.summary.length) { host.appendChild(el(`<div class="empty">No CPO Summary tab in ${esc(afo.title)}.</div>`)); return; }
+    if (!afo.summary.length) {
+      const tabs = afo.tabs.length ? afo.tabs.map((t) => `<code>${esc(t)}</code>`).join(", ") : "none";
+      const found = findAfoTab("CPO Summary");
+      host.appendChild(el(`<div class="empty">${found ? `The <code>${esc(found)}</code> tab came back empty` : "No CPO Summary tab"} in ${esc(afo.title)}.<br><span class="muted small">Tabs in this workbook: ${tabs}${afo.diag ? `<br>Rows read: ${esc(afo.diag)}` : ""}</span></div>`));
+      return;
+    }
     const cols = afo.summaryCols.filter((c) => !isNoteHeader(c));
     host.appendChild(el(`<div class="page-head"><h2>${esc(findAfoTab("CPO Summary") || "AFO Summary")}</h2><span class="legend">${afo.summary.length} rows</span></div>`));
     const wrap = el(`<div class="grid-wrap"></div>`);
