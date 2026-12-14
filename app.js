@@ -4474,23 +4474,37 @@
       }));
       causeScope = "Daily rows across the week, de-duplicated";
     }
-    const total = qrows.length;
+    // Denominator: distinct insoles (order + side), since one insole can sit
+    // under more than one metric (e.g. Printing Scrap and Overall Reject Rate).
+    const distinct = new Set(qrows.map((q) => [q.po_number || q.order_id, q.side].join("|")));
+    const total = distinct.size;
+    // "Bad Job — Bad Job: Improper Finishing" → "Bad Job: Improper Finishing"
+    const cleanReason = (s) => {
+      const t = String(s || "").trim();
+      const m = t.match(/^(.+?)\s+[—-]\s+\1:\s*(.+)$/);
+      return m ? `${m[1]}: ${m[2]}` : (t || "Unspecified");
+    };
     const byMetric = new Map();
     qrows.forEach((q) => {
       const m = String(q.metric || "Other").trim();
-      const r = String(q.rejection_reasons || "Unspecified").trim() || "Unspecified";
+      const r = cleanReason(q.rejection_reasons);
       if (!byMetric.has(m)) byMetric.set(m, new Map());
       const mm = byMetric.get(m); mm.set(r, (mm.get(r) || 0) + 1);
     });
+    // "Scrap %" lists the same insoles as "Printing Scrap %"; show it once.
+    if (byMetric.has("Printing Scrap %") && byMetric.has("Scrap %")) byMetric.delete("Scrap %");
     const metricOrder = ["Printing Scrap %", "Top Cover Scrap %", "Customer Reject (Remake) %", "Overall Reject Rate", "Scrap %", "Rejected back to Foot Model Design %"];
     const metricTitle = { "Printing Scrap %": "Printing scrap", "Top Cover Scrap %": "Top cover scrap", "Customer Reject (Remake) %": "Customer remakes", "Overall Reject Rate": "Rejects found in-house", "Scrap %": "Scrap", "Rejected back to Foot Model Design %": "Sent back to design" };
-    let causesHtml = `<div class="wbr-causes-head">Leading causes</div><div class="muted small">Both facilities · ${esc(causeScope)}</div><div class="muted small">share of ${total} rejected insole${total === 1 ? "" : "s"}</div>`;
+    let causesHtml = `<div class="wbr-causes-head">Leading causes</div><div class="muted small">Both facilities · ${esc(causeScope)} · ${total} distinct rejected insole${total === 1 ? "" : "s"}</div>`;
     if (!total) causesHtml += `<div class="empty">No Quality Detail rows this week.</div>`;
+    else causesHtml += `<div class="wbr-cause wbr-cause-cols"><span class="wbr-cause-name">Reason</span><span class="wbr-cause-count">Insoles</span><span class="wbr-cause-pct">Share of rejects</span></div>`;
     Array.from(byMetric.keys()).sort((a, b) => (metricOrder.indexOf(a) + 99) % 99 - (metricOrder.indexOf(b) + 99) % 99).forEach((m) => {
       const mm = byMetric.get(m);
       const top = Array.from(mm.entries()).sort((a, b) => b[1] - a[1]).slice(0, 3);
-      causesHtml += `<div class="wbr-cause-group">${esc(metricTitle[m] || m)}</div>` + top.map(([r, c]) =>
-        `<div class="wbr-cause"><span class="wbr-cause-name">${esc(r)}</span><span class="wbr-cause-n">${c} · ${esc(wbrFmtNum((c / total) * 100, "pct"))}%</span></div>`).join("");
+      causesHtml += `<div class="wbr-cause-group">${esc(metricTitle[m] || m)}</div>` + top.map(([r, c]) => {
+        const share = (c / total) * 100;
+        return `<div class="wbr-cause"><span class="wbr-cause-name">${esc(r)}</span><span class="wbr-cause-count">${c}</span><span class="wbr-cause-pct"><i style="width:${Math.min(100, share * 3).toFixed(0)}%"></i>${esc(wbrFmtNum(share, "pct"))}%</span></div>`;
+      }).join("");
     });
     causes.innerHTML = causesHtml;
     band.appendChild(causes);

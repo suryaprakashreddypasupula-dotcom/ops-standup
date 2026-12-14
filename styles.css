@@ -134,9 +134,14 @@ table.grid.wbr-table tbody tr:hover td.wbr-week-col { background: #eef2f7; }
 .wbr-causes { padding: 18px 22px; }
 .wbr-causes-head { font-size: 16px; font-weight: 800; letter-spacing: -.02em; color: #0f172a; margin-bottom: 2px; }
 .wbr-cause-group { margin-top: 12px; font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #334155; }
-.wbr-cause { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; padding: 3px 0; }
-.wbr-cause-name { color: #0f172a; }
-.wbr-cause-n { color: var(--link); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wbr-cause { display: grid; grid-template-columns: 1fr 56px 110px; align-items: center; gap: 10px; font-size: 12px; padding: 3px 0; }
+.wbr-cause-cols { margin-top: 10px; padding-bottom: 4px; border-bottom: 1px solid var(--border-soft); font-size: 10px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.wbr-cause-cols .wbr-cause-name { color: var(--muted); }
+.wbr-cause-name { color: #0f172a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wbr-cause-count { text-align: right; font-weight: 700; color: #0f172a; font-variant-numeric: tabular-nums; }
+.wbr-cause-pct { position: relative; text-align: right; color: var(--link); font-weight: 600; font-variant-numeric: tabular-nums; padding-left: 8px; }
+.wbr-cause-pct i { position: absolute; left: 0; top: 50%; height: 6px; margin-top: -3px; background: #dbe6f8; border-radius: 3px; z-index: 0; max-width: calc(100% - 44px); }
+.wbr-cause-cols .wbr-cause-pct { color: var(--muted); font-weight: 700; }
 
 /* Overview: team cards */
 .wbr-teams { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
