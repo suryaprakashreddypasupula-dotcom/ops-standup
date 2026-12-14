@@ -4002,7 +4002,7 @@
   const WBR_TEAMS = {
     "wbr-overview": {
       label: "Overview",
-      intro: "The whole insole line, SOLEFORGE and SOLEMATE side by side.",
+      intro: "The whole insole line this week: quality, each team's health, and the day-by-day trends. Open a team tab for the detail.",
       kpis: [
         { name: "Overall TAT P99 (BD)", label: "TAT P99", unit: "BD", kind: "bd", lowerBetter: true },
         { name: "Overall Reject Rate", label: "Reject rate", unit: "%", kind: "pct", lowerBetter: true, drill: "insole" },
@@ -4367,6 +4367,231 @@
 
   function wbrUnitName(drill) { return drill === "pylon" ? "ticket" : drill; }
 
+  // ── Overview: the whole week on one page, charts first ──
+  const WBR_COLORS = { SOLEFORGE: "#1d4ed8", SOLEMATE: "#0f9d8a", ALL: "#1e3a5f", Design: "#8b5cf6", Printing: "#1d4ed8", Production: "#f59e0b", Shipping: "#0f9d8a", Inbound: "#1d4ed8", Outbound: "#94a3b8" };
+
+  function wbrLineChart(opts) {
+    // opts: { labels:[], series:[{name, color, values:[]}], unit, height }
+    const w = 520, h = opts.height || 150, padL = 36, padR = 12, padT = 12, padB = 24;
+    const all = [].concat(...opts.series.map((s) => s.values)).filter((v) => v != null && isFinite(v));
+    if (!all.length) return `<div class="empty">No data for this week yet.</div>`;
+    let max = Math.max(...all), min = Math.min(...all);
+    if (max === min) { max += 1; min = Math.max(0, min - 1); }
+    if (opts.zero) min = 0;
+    const span = max - min;
+    const n = opts.labels.length;
+    const x = (i) => padL + (n === 1 ? (w - padL - padR) / 2 : (i * (w - padL - padR)) / (n - 1));
+    const y = (v) => padT + (h - padT - padB) * (1 - (v - min) / span);
+    const grid = [0, 0.5, 1].map((t) => {
+      const v = min + span * t;
+      return `<line x1="${padL}" x2="${w - padR}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}"/><text x="${padL - 6}" y="${(y(v) + 3).toFixed(1)}" text-anchor="end">${esc(wbrFmtNum(v, opts.kind || "pct"))}</text>`;
+    }).join("");
+    const xl = opts.labels.map((l, i) => `<text x="${x(i).toFixed(1)}" y="${h - 6}" text-anchor="middle">${esc(l)}</text>`).join("");
+    const lines = opts.series.map((s) => {
+      const pts = s.values.map((v, i) => (v == null || !isFinite(v) ? null : [x(i), y(v)]));
+      let d = "", pen = false;
+      pts.forEach((p) => { if (!p) { pen = false; return; } d += (pen ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1); pen = true; });
+      const dots = pts.map((p, i) => p ? `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3" fill="${s.color}"><title>${esc(s.name)} · ${esc(opts.labels[i])}: ${esc(wbrFmtNum(s.values[i], opts.kind || "pct"))}${esc(opts.unit || "")}</title></circle>` : "").join("");
+      return `<path d="${d}" stroke="${s.color}"/>${dots}`;
+    }).join("");
+    const legend = opts.series.map((s) => `<span class="wbr-lg"><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join("");
+    return `<svg class="wbr-chart" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><g class="wbr-grid">${grid}</g><g class="wbr-x">${xl}</g><g class="wbr-lines">${lines}</g></svg><div class="wbr-legend">${legend}</div>`;
+  }
+  function wbrBarChart(opts) {
+    // opts: { labels:[], stacks:[{name, color, values:[]}] }
+    const w = 520, h = opts.height || 150, padL = 36, padR = 12, padT = 12, padB = 24;
+    const n = opts.labels.length;
+    const totals = opts.labels.map((_, i) => opts.stacks.reduce((s, st) => s + (num(st.values[i]) || 0), 0));
+    const max = Math.max(1, ...totals);
+    const slot = (w - padL - padR) / Math.max(n, 1);
+    const bw = Math.min(46, slot * 0.6);
+    const y = (v) => padT + (h - padT - padB) * (1 - v / max);
+    const grid = [0, 0.5, 1].map((t) => `<line x1="${padL}" x2="${w - padR}" y1="${y(max * t).toFixed(1)}" y2="${y(max * t).toFixed(1)}"/><text x="${padL - 6}" y="${(y(max * t) + 3).toFixed(1)}" text-anchor="end">${Math.round(max * t)}</text>`).join("");
+    const bars = opts.labels.map((l, i) => {
+      let acc = 0; const cx = padL + slot * i + slot / 2;
+      const segs = opts.stacks.map((st) => {
+        const v = num(st.values[i]) || 0; if (!v) return "";
+        const y1 = y(acc + v), y0 = y(acc); acc += v;
+        return `<rect x="${(cx - bw / 2).toFixed(1)}" y="${y1.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(0, y0 - y1).toFixed(1)}" fill="${st.color}"><title>${esc(st.name)} · ${esc(l)}: ${v}</title></rect>`;
+      }).join("");
+      const total = totals[i] ? `<text x="${cx.toFixed(1)}" y="${(y(totals[i]) - 4).toFixed(1)}" text-anchor="middle" class="wbr-bar-total">${totals[i]}</text>` : "";
+      return segs + total + `<text x="${cx.toFixed(1)}" y="${h - 6}" text-anchor="middle">${esc(l)}</text>`;
+    }).join("");
+    const legend = opts.stacks.map((s) => `<span class="wbr-lg"><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join("");
+    return `<svg class="wbr-chart" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><g class="wbr-grid">${grid}</g><g class="wbr-x">${bars}</g></svg><div class="wbr-legend">${legend}</div>`;
+  }
+
+  function wbrStatus(kind, v) {
+    if (v == null) return { cls: "none", text: "No data" };
+    if (kind === "compliance") return v >= 95 ? { cls: "good", text: "On track" } : v >= 90 ? { cls: "watch", text: "Watch" } : { cls: "bad", text: "Behind" };
+    if (kind === "ttfr") return v <= 60 ? { cls: "good", text: "On track" } : v <= 120 ? { cls: "watch", text: "Watch" } : { cls: "bad", text: "Behind" };
+    return { cls: "none", text: "" };
+  }
+
+  function renderWbrOverview(host, week, days, latest) {
+    const weekWord = week.closed ? "This week" : "Week to date";
+    const sum = latest.data.summary;
+    const v7 = (fac, metric) => wbrSummaryVal(sum, fac, metric, "Last 7d");
+    const daily = (fac, metric, tf) => days.map((d) => wbrSummaryVal(d.data.summary, fac, metric, tf || "Last 2d"));
+    const labels = days.map((d) => d.label.split(" ")[0]);
+
+    // ── A. Quality band ──
+    const band = el(`<div class="wbr-band"></div>`);
+    const fpyAll = v7("ALL", "First Pass Yield %");
+    const rejAll = v7("ALL", "Overall Reject Rate");
+    const headline = (fac, title, lead) => {
+      const fpy = v7(fac, "First Pass Yield %");
+      const rej = v7(fac, "Overall Reject Rate");
+      const remake = v7(fac, "Customer Reject (Remake) %");
+      const spark = fac === "ALL" ? "" : wbrSpark(daily(fac, "Overall Reject Rate"), true);
+      const card = el(`<div class="wbr-band-card${lead ? " lead" : ""}"></div>`);
+      card.innerHTML = `
+        <div class="wbr-band-value">${esc(wbrFmtNum(fpy, "pct"))}<span>%</span></div>
+        <div class="wbr-band-title">${esc(title)}</div>
+        <div class="wbr-band-sub">${rej == null ? "No Last 7d row" : esc(wbrFmtNum(rej, "pct")) + "% rejected"}${remake == null ? "" : " · " + esc(wbrFmtNum(remake, "pct")) + "% customer remake"}</div>
+        <div class="wbr-band-spark">${spark}</div>`;
+      if (fac !== "ALL") {
+        const row7 = wbrSummaryRow(sum, fac, "Overall Reject Rate", "Last 7d");
+        const list = row7 ? wbrInsolesFor(latest.data, row7) : [];
+        if (list.length) { card.classList.add("drill"); card.title = `Show the ${list.length} rejected insoles`; card.onclick = () => openWbrDrawer(`${fac} · Overall Reject Rate`, `Last 7d (${latest.label}): ${list.length} insoles behind ${row7.value}%`, list, "insole"); }
+      }
+      return card;
+    };
+    band.appendChild(headline("ALL", "Overall first pass yield", true));
+    band.appendChild(headline("SOLEFORGE", "SoleForge first pass yield", false));
+    band.appendChild(headline("SOLEMATE", "SoleMate first pass yield", false));
+
+    // Leading causes from the latest night's Quality Detail (Last 7d, both facilities).
+    const causes = el(`<div class="wbr-causes"></div>`);
+    let qrows = (latest.data.quality || []).filter((q) => WBR_FACTORIES.includes(String(q.factory || "").trim()) && wbrNorm(q.timeframe) === "last 7d");
+    let causeScope = `Last 7d · ${latest.label} report`;
+    if (!qrows.length) {
+      const seen = new Set();
+      days.forEach((d) => (d.data.quality || []).forEach((q) => {
+        if (!WBR_FACTORIES.includes(String(q.factory || "").trim()) || !isLast2d(q.timeframe)) return;
+        const k = [q.metric, q.po_number || q.order_id, q.side].join("|");
+        if (seen.has(k)) return; seen.add(k); qrows.push(q);
+      }));
+      causeScope = "Daily rows across the week, de-duplicated";
+    }
+    const total = qrows.length;
+    const byMetric = new Map();
+    qrows.forEach((q) => {
+      const m = String(q.metric || "Other").trim();
+      const r = String(q.rejection_reasons || "Unspecified").trim() || "Unspecified";
+      if (!byMetric.has(m)) byMetric.set(m, new Map());
+      const mm = byMetric.get(m); mm.set(r, (mm.get(r) || 0) + 1);
+    });
+    const metricOrder = ["Printing Scrap %", "Top Cover Scrap %", "Customer Reject (Remake) %", "Overall Reject Rate", "Scrap %", "Rejected back to Foot Model Design %"];
+    const metricTitle = { "Printing Scrap %": "Printing scrap", "Top Cover Scrap %": "Top cover scrap", "Customer Reject (Remake) %": "Customer remakes", "Overall Reject Rate": "Rejects found in-house", "Scrap %": "Scrap", "Rejected back to Foot Model Design %": "Sent back to design" };
+    let causesHtml = `<div class="wbr-causes-head">Leading causes</div><div class="muted small">Both facilities · ${esc(causeScope)}</div><div class="muted small">share of ${total} rejected insole${total === 1 ? "" : "s"}</div>`;
+    if (!total) causesHtml += `<div class="empty">No Quality Detail rows this week.</div>`;
+    Array.from(byMetric.keys()).sort((a, b) => (metricOrder.indexOf(a) + 99) % 99 - (metricOrder.indexOf(b) + 99) % 99).forEach((m) => {
+      const mm = byMetric.get(m);
+      const top = Array.from(mm.entries()).sort((a, b) => b[1] - a[1]).slice(0, 3);
+      causesHtml += `<div class="wbr-cause-group">${esc(metricTitle[m] || m)}</div>` + top.map(([r, c]) =>
+        `<div class="wbr-cause"><span class="wbr-cause-name">${esc(r)}</span><span class="wbr-cause-n">${c} · ${esc(wbrFmtNum((c / total) * 100, "pct"))}%</span></div>`).join("");
+    });
+    causes.innerHTML = causesHtml;
+    band.appendChild(causes);
+    host.appendChild(band);
+
+    // ── B. Team cards ──
+    const teamSec = el(`<div class="wbr-section"></div>`);
+    teamSec.appendChild(el(`<div class="wbr-section-head"><h3>Teams, ${esc(weekWord.toLowerCase())}</h3><span class="legend">Last 7d from the ${esc(latest.label)} report · backlog is the latest night's count · click a card to open that team's page</span></div>`));
+    const strip = el(`<div class="wbr-teams"></div>`);
+    const backlogFor = (groups, pick) => {
+      let cust = 0, step = 0;
+      (latest.data.delinquency || []).forEach((r) => {
+        if (!WBR_FACTORIES.includes(String(r.factory || "").trim())) return;
+        const g = String(r.station_group || "").trim(), st = String(r.status || "").trim();
+        const owner = (g === "Production" && st === "POST_PRINT_QA") ? "Printing" : g;
+        if (!groups.includes(owner)) return;
+        cust += num(r.customer_overdue) || 0; step += num(r["Step overdue"]) || 0;
+      });
+      return { cust, step };
+    };
+    const stationCard = (page, name, station, groups) => {
+      const p99 = v7("ALL", `${station} TAT P99 (BD)`);
+      const comp = v7("ALL", `${station} Compliance %`);
+      const sf = v7("SOLEFORGE", `${station} Compliance %`), sm = v7("SOLEMATE", `${station} Compliance %`);
+      const st = wbrStatus("compliance", comp);
+      const bl = backlogFor(groups);
+      const card = el(`<div class="wbr-team ${st.cls}"></div>`);
+      card.innerHTML = `
+        <div class="wbr-team-head"><span class="wbr-team-name">${esc(name)}</span><span class="wbr-chip ${st.cls}">${esc(st.text)}</span></div>
+        <div class="wbr-team-big">${esc(wbrFmtNum(p99, "bd"))}<span>BD</span></div>
+        <div class="wbr-team-label">${esc(station)} TAT P99</div>
+        <div class="wbr-team-spark">${wbrSpark(daily("ALL", `${station} TAT P99 (BD)`), true)}</div>
+        <div class="wbr-team-row"><span>Compliance</span><b>${esc(wbrFmtNum(comp, "pct"))}%</b></div>
+        <div class="wbr-team-row muted small"><span>SoleForge ${esc(wbrFmtNum(sf, "pct"))}% · SoleMate ${esc(wbrFmtNum(sm, "pct"))}%</span></div>
+        <div class="wbr-team-row"><span>Step overdue</span><b>${bl.step}</b></div>
+        <div class="wbr-team-row"><span>Customer overdue</span><b>${bl.cust}</b></div>`;
+      card.onclick = () => { showPage(page); };
+      return card;
+    };
+    strip.appendChild(stationCard("wbr-design", "Design", "Design", ["Design"]));
+    strip.appendChild(stationCard("wbr-printing", "Printing", "Printing", ["Printing"]));
+    strip.appendChild(stationCard("wbr-production", "Production", "Production", ["Production"]));
+    strip.appendChild(stationCard("wbr-shipping", "Shipping", "Shipping", ["Shipping", "Shipped to Received"]));
+    {
+      const ttfr = v7("ALL", "Pylon BH TTFR P99 — Inbound (min)");
+      const vol = v7("ALL", "Pylon Ticket Volume");
+      const inb = v7("ALL", "Pylon Ticket Volume — Inbound"), out = v7("ALL", "Pylon Ticket Volume — Outbound");
+      const waiting = wbrSummaryVal(sum, "ALL", "Pylon Waiting on SF/Eng (open count)", "Last 7d");
+      const waitAny = waiting != null ? waiting : wbrSummaryVal(sum, "ALL", "Pylon Waiting on SF/Eng (open count)", "yesterday");
+      const st = wbrStatus("ttfr", ttfr);
+      const card = el(`<div class="wbr-team ${st.cls}"></div>`);
+      card.innerHTML = `
+        <div class="wbr-team-head"><span class="wbr-team-name">Customer Support</span><span class="wbr-chip ${st.cls}">${esc(st.text)}</span></div>
+        <div class="wbr-team-big">${esc(wbrFmtNum(ttfr, "min"))}<span>min</span></div>
+        <div class="wbr-team-label">Inbound first response P99</div>
+        <div class="wbr-team-spark">${wbrSpark(daily("ALL", "Pylon BH TTFR P99 — Inbound (min)", "yesterday"), true)}</div>
+        <div class="wbr-team-row"><span>Tickets</span><b>${esc(wbrFmtNum(vol, "count"))}</b></div>
+        <div class="wbr-team-row muted small"><span>Inbound ${esc(wbrFmtNum(inb, "count"))} · Outbound ${esc(wbrFmtNum(out, "count"))}</span></div>
+        <div class="wbr-team-row"><span>Waiting on SF/Eng</span><b>${esc(wbrFmtNum(waitAny, "count"))}</b></div>`;
+      card.onclick = () => { showPage("wbr-cs"); };
+      strip.appendChild(card);
+    }
+    teamSec.appendChild(strip);
+    host.appendChild(teamSec);
+
+    // ── C. Charts ──
+    const charts = el(`<div class="wbr-charts"></div>`);
+    const chart = (title, sub, html) => {
+      const c = el(`<div class="wbr-chart-card"></div>`);
+      c.innerHTML = `<div class="wbr-chart-title">${esc(title)}</div><div class="muted small">${esc(sub)}</div>${html}`;
+      return c;
+    };
+    charts.appendChild(chart("Overall turnaround P99, day by day", "Business days · each night's Last 2d", wbrLineChart({
+      labels, kind: "bd", unit: " BD",
+      series: WBR_FACTORIES.map((f) => ({ name: f, color: WBR_COLORS[f], values: daily(f, "Overall TAT P99 (BD)") })),
+    })));
+    charts.appendChild(chart("Reject rate, day by day", "% of completed insoles · each night's Last 2d", wbrLineChart({
+      labels, kind: "pct", unit: "%", zero: true,
+      series: WBR_FACTORIES.map((f) => ({ name: f, color: WBR_COLORS[f], values: daily(f, "Overall Reject Rate") })),
+    })));
+    const backlogByDay = (group) => days.map((d) => (d.data.delinquency || []).reduce((s, r) => {
+      if (!WBR_FACTORIES.includes(String(r.factory || "").trim())) return s;
+      const g = String(r.station_group || "").trim(), st = String(r.status || "").trim();
+      const owner = (g === "Production" && st === "POST_PRINT_QA") ? "Printing" : g;
+      return owner === group ? s + (num(r["Step overdue"]) || 0) : s;
+    }, 0));
+    charts.appendChild(chart("Step-overdue backlog, day by day", "Orders past their step due date · both facilities", wbrBarChart({
+      labels,
+      stacks: ["Design", "Printing", "Production", "Shipping"].map((g) => ({ name: g, color: WBR_COLORS[g], values: backlogByDay(g) })),
+    })));
+    charts.appendChild(chart("Support tickets, day by day", "Created that day · each night's Yesterday row", wbrBarChart({
+      labels,
+      stacks: [
+        { name: "Inbound", color: WBR_COLORS.Inbound, values: daily("ALL", "Pylon Ticket Volume — Inbound", "yesterday") },
+        { name: "Outbound", color: WBR_COLORS.Outbound, values: daily("ALL", "Pylon Ticket Volume — Outbound", "yesterday") },
+      ],
+    })));
+    host.appendChild(charts);
+    host.appendChild(el(`<p class="muted small wbr-foot">Percentiles are read from the Sheet as published, never averaged. Status: compliance ≥95% on track, ≥90% watch, else behind; support first response ≤60 min on track, ≤120 watch.</p>`));
+  }
+
   function renderWbr() {
     const page = WBR_TEAMS[state.wbrPage] ? state.wbrPage : "wbr-overview";
     const team = WBR_TEAMS[page];
@@ -4411,6 +4636,8 @@
     const latest = days[days.length - 1];
     const dailyVals = (fac, metric) => days.map((d) => wbrSummaryVal(d.data.summary, fac, metric, dailyTf));
     const dailyLabel = dailyTf === "yesterday" ? "that night's Yesterday row" : "that night's Last 2d";
+
+    if (page === "wbr-overview") { renderWbrOverview(host, week, days, latest); return; }
 
     // ── 1. Week at a glance ──
     const kpiSec = el(`<div class="wbr-section"></div>`);
