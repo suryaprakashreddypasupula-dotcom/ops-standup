@@ -79,6 +79,13 @@
     mode: "insoles",
     insolesPage: "summary",
     afoPage: "afo-summary",
+    wbrPage: "wbr-insoles",
+    wbr: {
+      loading: false,
+      error: "",
+      weekKey: "",
+      cache: {},
+    },
     afo: {
       loaded: false, loading: false, error: "",
       sheetId: "", title: "", tabs: [], packs: [],
@@ -3968,6 +3975,255 @@
     }
   }
 
+  // ───────────────────────── Weekly Business Review (Insoles) ─────────────────────────
+  const WBR_METRICS = [
+    { group: "Quality", name: "Overall Reject Rate", kind: "pct" },
+    { group: "Quality", name: "Customer Reject (Remake) %", kind: "pct" },
+    { group: "Quality", name: "Printing Scrap %", kind: "pct" },
+    { group: "Quality", name: "Top Cover Scrap %", kind: "pct" },
+    { group: "OTD & Compliance", name: "Printing Compliance %", kind: "pct" },
+    { group: "OTD & Compliance", name: "Production Compliance %", kind: "pct" },
+    { group: "OTD & Compliance", name: "Shipping Compliance %", kind: "pct" },
+    { group: "OTD & Compliance", name: "OTS 1d Late", kind: "count" },
+    { group: "OTD & Compliance", name: "OTS 2d+ Late", kind: "count" },
+  ];
+
+  function wbrWeeksFromPacks() {
+    const byWeek = new Map();
+    const list = nightPacks.length
+      ? nightPacks
+      : (state.sheetId ? [{ id: state.sheetId, label: packNightLabel(state.title), date: packNightDate(state.title, "") || reportDateUtc() }] : []);
+    list.forEach((p) => {
+      const d = p.date || packNightDate(p.label, "");
+      if (!d) return;
+      const mon = mondayOf(d);
+      const key = utcKey(mon);
+      if (!byWeek.has(key)) byWeek.set(key, { key, start: mon, end: addDays(mon, 6), packs: [] });
+      byWeek.get(key).packs.push({ ...p, date: d });
+    });
+    const weeks = Array.from(byWeek.values()).sort((a, b) => b.start.getTime() - a.start.getTime());
+    weeks.forEach((w) => w.packs.sort((a, b) => a.date.getTime() - b.date.getTime()));
+    return weeks;
+  }
+
+  function wbrDayLabel(pack) {
+    if (!pack.date) return pack.label;
+    const dow = pack.date.toLocaleString("en-US", { weekday: "short", timeZone: "UTC" });
+    return `${dow} ${pack.date.getUTCMonth() + 1}/${pack.date.getUTCDate()}`;
+  }
+
+  function wbrWeekRange(week) {
+    const fmt = (d) => d.toLocaleString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+    return `${fmt(week.start)} – ${fmt(week.end)}, ${week.end.getUTCFullYear()}`;
+  }
+
+  async function fetchWbrPack(pack) {
+    if (state.wbr.cache[pack.id]) return state.wbr.cache[pack.id];
+    if (pack.id === state.sheetId) {
+      const entry = { summary: state.summary || [], delinquency: state.delinquency || [] };
+      state.wbr.cache[pack.id] = entry;
+      return entry;
+    }
+    const meta = await api(`${SHEETS_API}/${pack.id}?fields=sheets.properties.title`);
+    const tabs = (meta.sheets || []).map((s) => s.properties.title);
+    const find = (suffix) => tabs.find((t) => t === suffix) || tabs.find((t) => t.endsWith(" " + suffix)) || null;
+    const tSum = find("Ops Summary");
+    const tDel = find("Delinquency by Station");
+    const wanted = [tSum, tDel].filter(Boolean);
+    const byTab = {};
+    if (wanted.length) {
+      const ranges = wanted.map((t) => "ranges=" + encodeURIComponent(quoteTab(t))).join("&");
+      const batch = await api(`${SHEETS_API}/${pack.id}/values:batchGet?${ranges}&valueRenderOption=FORMATTED_VALUE`);
+      (batch.valueRanges || []).forEach((vr, i) => { byTab[wanted[i]] = vr.values || []; });
+    }
+    const entry = {
+      summary: tSum ? toObjects(byTab[tSum] || [], tSum).rows : [],
+      delinquency: tDel ? toObjects(byTab[tDel] || [], tDel).rows : [],
+    };
+    state.wbr.cache[pack.id] = entry;
+    return entry;
+  }
+
+  async function loadWbrWeek(weekKey) {
+    const weeks = wbrWeeksFromPacks();
+    if (!weeks.length) { state.wbr.weekKey = ""; renderWbrInsoles(); return; }
+    const week = weeks.find((w) => w.key === weekKey) || weeks[0];
+    state.wbr.weekKey = week.key;
+    state.wbr.loading = true;
+    state.wbr.error = "";
+    renderWbrInsoles();
+    try {
+      await Promise.all(week.packs.map((p) => fetchWbrPack(p)));
+    } catch (e) {
+      state.wbr.error = e.message || "Could not load nightly packs for this week.";
+    } finally {
+      state.wbr.loading = false;
+      renderWbrInsoles();
+    }
+  }
+
+  function wbrFmtNum(v, kind) {
+    if (v == null || !isFinite(v)) return "—";
+    if (kind === "count") return String(Math.round(v));
+    const rounded = Math.round(v * 100) / 100;
+    return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(Math.abs(rounded * 10 - Math.round(rounded * 10)) < 1e-6 ? 1 : 2);
+  }
+
+  function wbrSummaryVal(rows, factory, metric, tf) {
+    const hit = rows.find((r) =>
+      String(r.factory || "").trim() === factory
+      && String(r.metric || "").trim() === metric
+      && String(r.timeframe || "").trim() === tf
+    );
+    return hit ? num(hit.value) : null;
+  }
+
+  function renderWbrInsoles() {
+    const host = $("page-wbr-insoles"); host.innerHTML = "";
+    const weeks = wbrWeeksFromPacks();
+    const weekIdx = Math.max(0, weeks.findIndex((w) => w.key === state.wbr.weekKey));
+    const week = weeks[weekIdx];
+
+    const head = el(`<div class="page-head"><h2>Weekly Business Review — Insoles</h2></div>`);
+    if (week) {
+      const bar = el(`<div class="wbr-bar"></div>`);
+      const nav = el(`<div class="wbr-week-nav"></div>`);
+      const prevBtn = el(`<button type="button" class="pack-nav" aria-label="Previous week">‹</button>`);
+      const nextBtn = el(`<button type="button" class="pack-nav" aria-label="Next week">›</button>`);
+      prevBtn.disabled = weekIdx >= weeks.length - 1;
+      nextBtn.disabled = weekIdx <= 0;
+      prevBtn.onclick = () => loadWbrWeek(weeks[weekIdx + 1].key);
+      nextBtn.onclick = () => loadWbrWeek(weeks[weekIdx - 1].key);
+      nav.appendChild(prevBtn);
+      nav.appendChild(el(`<span class="wbr-week-label">Week of ${esc(wbrWeekRange(week))}</span>`));
+      nav.appendChild(nextBtn);
+      bar.appendChild(nav);
+      bar.appendChild(el(`<span class="afo-badge">${week.packs.length} ${week.packs.length === 1 ? "report" : "reports"}</span>`));
+      head.appendChild(bar);
+    }
+    host.appendChild(head);
+
+    if (state.wbr.loading) { host.appendChild(el(`<div class="empty">Loading nightly reports for this week…</div>`)); return; }
+    if (state.wbr.error) { host.appendChild(el(`<div class="empty">${esc(state.wbr.error)}</div>`)); return; }
+    if (!week || !week.packs.length) { host.appendChild(el(`<div class="empty">No nightly Ops Standup reports found for this week.</div>`)); return; }
+
+    const days = week.packs.map((p) => ({
+      pack: p,
+      label: wbrDayLabel(p),
+      data: state.wbr.cache[p.id] || { summary: [], delinquency: [] },
+    }));
+
+    // 1. Quality & OTD daily + week summary, one table per facility
+    const facRank = { SOLEFORGE: 0, SOLEMATE: 1, TOE_FILLER: 2, ALL: 99 };
+    const facSet = new Set();
+    days.forEach((d) => d.data.summary.forEach((r) => {
+      const f = String(r.factory || "").trim();
+      if (f && WBR_METRICS.some((m) => m.name === String(r.metric || "").trim())) facSet.add(f);
+    }));
+    const factories = Array.from(facSet).sort((a, b) =>
+      ((a in facRank ? facRank[a] : 50) - (b in facRank ? facRank[b] : 50)) || a.localeCompare(b)
+    );
+
+    const latestDay = days[days.length - 1];
+    factories.forEach((fac) => {
+      const sec = el(`<div class="wbr-section"></div>`);
+      sec.appendChild(el(`<div class="wbr-section-head"><h3>${esc(fac)} — Quality &amp; OTD</h3><span class="legend">Daily = nightly Last 2d snapshot · Week = latest Last 7d (or weekly avg/sum)</span></div>`));
+      const wrap = el(`<div class="grid-wrap"></div>`);
+      const table = el(`<table class="grid"><thead><tr><th>Metric</th>${days.map((d) => `<th class="num">${esc(d.label)}</th>`).join("")}<th class="num wbr-week-col">Week</th></tr></thead><tbody></tbody></table>`);
+      const tb = table.querySelector("tbody");
+      let lastGroup = "";
+      WBR_METRICS.forEach((m) => {
+        if (m.group !== lastGroup) {
+          lastGroup = m.group;
+          tb.appendChild(el(`<tr class="wbr-group-row"><td colspan="${days.length + 2}">${esc(m.group)}</td></tr>`));
+        }
+        const tr = document.createElement("tr");
+        tr.appendChild(el(`<td class="text">${esc(m.name)}</td>`));
+        const vals = [];
+        days.forEach((d) => {
+          const v = wbrSummaryVal(d.data.summary, fac, m.name, "Last 2d");
+          if (v !== null) vals.push(v);
+          tr.appendChild(el(`<td class="num">${esc(wbrFmtNum(v, m.kind))}</td>`));
+        });
+        let weekVal = wbrSummaryVal(latestDay.data.summary, fac, m.name, "Last 7d");
+        let weekTitle = "Latest Last 7d from Ops Summary";
+        if (weekVal === null && vals.length) {
+          weekVal = m.kind === "count"
+            ? vals.reduce((s, x) => s + x, 0)
+            : vals.reduce((s, x) => s + x, 0) / vals.length;
+          weekTitle = m.kind === "count" ? "Weekly sum of daily values" : "Weekly average of daily values";
+        }
+        const wtd = el(`<td class="num wbr-week-col">${esc(wbrFmtNum(weekVal, m.kind))}</td>`);
+        wtd.title = weekTitle;
+        tr.appendChild(wtd);
+        tb.appendChild(tr);
+      });
+      wrap.appendChild(table);
+      sec.appendChild(wrap);
+      host.appendChild(sec);
+    });
+
+    // 2. Delinquency by Station — Customer Overdue & Step Overdue only, by facility & station
+    const delKey = (f, s) => f + "\t" + s;
+    const delRowsMap = new Map();
+    const dayDelMaps = days.map((d) => {
+      const m = new Map();
+      d.data.delinquency.forEach((r) => {
+        const f = String(r.factory || "").trim();
+        const s = String(r.station_group || r.station || "").trim();
+        if (!f && !s) return;
+        const k = delKey(f, s);
+        if (!delRowsMap.has(k)) delRowsMap.set(k, { factory: f, station: s });
+        const cur = m.get(k) || { cust: 0, step: 0 };
+        cur.cust += num(r.customer_overdue) || 0;
+        cur.step += num(r["Step overdue"] != null ? r["Step overdue"] : r.step_overdue) || 0;
+        m.set(k, cur);
+      });
+      return m;
+    });
+
+    const delSec = el(`<div class="wbr-section"></div>`);
+    delSec.appendChild(el(`<div class="wbr-section-head"><h3>Delinquency by Station — Customer Overdue &amp; Step Overdue</h3><span class="legend">Daily counts by facility &amp; station · Week Avg = daily average across this week's reports</span></div>`));
+    if (!delRowsMap.size) {
+      delSec.appendChild(el(`<div class="empty">No Delinquency by Station rows in this week's reports.</div>`));
+    } else {
+      const stationOrder = { Design: 0, Printing: 1, Production: 2, Shipping: 3, "Shipped to Received": 4, "On Hold": 5, Completed: 6, Overall: 7 };
+      const delKeys = Array.from(delRowsMap.values()).sort((a, b) =>
+        ((a.factory in facRank ? facRank[a.factory] : 50) - (b.factory in facRank ? facRank[b.factory] : 50))
+        || a.factory.localeCompare(b.factory)
+        || ((a.station in stationOrder ? stationOrder[a.station] : 50) - (b.station in stationOrder ? stationOrder[b.station] : 50))
+        || a.station.localeCompare(b.station)
+      );
+      const wrap = el(`<div class="grid-wrap"></div>`);
+      const headRow1 = `<tr><th rowspan="2">Facility</th><th rowspan="2">Station</th>${days.map((d) => `<th colspan="2" class="wbr-day-head">${esc(d.label)}</th>`).join("")}<th colspan="2" class="wbr-day-head wbr-week-col">Week Avg</th></tr>`;
+      const headRow2 = `<tr>${days.map(() => `<th class="wbr-sub-head wbr-day-start">Cust</th><th class="wbr-sub-head">Step</th>`).join("")}<th class="wbr-sub-head wbr-week-col">Cust</th><th class="wbr-sub-head wbr-week-col">Step</th></tr>`;
+      const table = el(`<table class="grid"><thead>${headRow1}${headRow2}</thead><tbody></tbody></table>`);
+      const tb = table.querySelector("tbody");
+      let lastFac = null;
+      delKeys.forEach((item) => {
+        const k = delKey(item.factory, item.station);
+        const tr = document.createElement("tr");
+        if (item.factory !== lastFac && lastFac !== null) tr.classList.add("factory-start");
+        lastFac = item.factory;
+        tr.appendChild(el(`<td>${esc(item.factory)}</td>`));
+        tr.appendChild(el(`<td class="text">${esc(item.station)}</td>`));
+        let custSum = 0, stepSum = 0, seen = 0;
+        dayDelMaps.forEach((m) => {
+          const v = m.get(k);
+          if (v) { custSum += v.cust; stepSum += v.step; seen += 1; }
+          tr.appendChild(el(`<td class="num wbr-day-start">${v ? v.cust : "—"}</td>`));
+          tr.appendChild(el(`<td class="num">${v ? v.step : "—"}</td>`));
+        });
+        tr.appendChild(el(`<td class="num wbr-week-col">${seen ? wbrFmtNum(custSum / seen, "pct") : "—"}</td>`));
+        tr.appendChild(el(`<td class="num wbr-week-col">${seen ? wbrFmtNum(stepSum / seen, "pct") : "—"}</td>`));
+        tb.appendChild(tr);
+      });
+      wrap.appendChild(table);
+      delSec.appendChild(wrap);
+    }
+    host.appendChild(delSec);
+  }
+
   function activePacks() {
     return state.mode === "afo" ? state.afo.packs : nightPacks;
   }
@@ -3984,13 +4240,16 @@
       b.classList.toggle("active", on);
       b.setAttribute("aria-selected", on ? "true" : "false");
     });
-    document.title = state.mode === "afo" ? "Ops Standup AFO" : "Ops Standup (Insoles)";
+    document.title = state.mode === "afo"
+      ? "Ops Standup AFO"
+      : (state.mode === "wbr" ? "Weekly Business Review" : "Ops Standup (Insoles)");
     if (!signedIn) return;
     $("tabs").hidden = state.mode !== "insoles";
     $("tabs-afo").hidden = state.mode !== "afo";
-    $("pack-title").textContent = activeTitle();
+    $("tabs-wbr").hidden = state.mode !== "wbr";
+    $("pack-title").textContent = state.mode === "wbr" ? "Weekly Business Review" : activeTitle();
     const link = $("sheet-link");
-    if (!state.demo && activeSheetId()) {
+    if (!state.demo && state.mode !== "wbr" && activeSheetId()) {
       link.href = `https://docs.google.com/spreadsheets/d/${activeSheetId()}`;
       link.hidden = false;
     } else {
@@ -4000,12 +4259,12 @@
     const current = packs.find((p) => p.id === activeSheetId());
     if (current && current.date) calMonth = new Date(Date.UTC(current.date.getUTCFullYear(), current.date.getUTCMonth(), 1));
     paintPackPill();
-    $("pack-cal").hidden = !packs.length;
+    $("pack-cal").hidden = state.mode === "wbr" || !packs.length;
     closePackPop();
   }
 
   async function setMode(mode) {
-    if (mode !== "insoles" && mode !== "afo") return;
+    if (mode !== "insoles" && mode !== "afo" && mode !== "wbr") return;
     state.mode = mode;
     closeDrawer();
     closePackPop();
@@ -4014,6 +4273,9 @@
       if (mode === "afo") {
         showPage(state.afoPage || "afo-summary");
         await ensureAfoLoaded();
+      } else if (mode === "wbr") {
+        showPage(state.wbrPage || "wbr-insoles");
+        await loadWbrWeek(state.wbr.weekKey);
       } else {
         showPage(state.insolesPage || "summary");
       }
@@ -4024,6 +4286,7 @@
   function showPage(p) {
     state.page = p;
     if (p.indexOf("afo-") === 0) state.afoPage = p;
+    else if (p.indexOf("wbr-") === 0) state.wbrPage = p;
     else state.insolesPage = p;
     document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b.dataset.page === p));
     $("page-summary").hidden = p !== "summary";
@@ -4048,6 +4311,7 @@
     $("page-afo-authorized").hidden = p !== "afo-authorized";
     $("page-afo-completed").hidden = p !== "afo-completed";
     $("page-afo-notes").hidden = p !== "afo-notes";
+    $("page-wbr-insoles").hidden = p !== "wbr-insoles";
   }
 
   async function start(sheetId) {
@@ -4079,6 +4343,9 @@
       if (state.mode === "afo") {
         showPage(state.afoPage || "afo-summary");
         await ensureAfoLoaded();
+      } else if (state.mode === "wbr") {
+        showPage(state.wbrPage || "wbr-insoles");
+        await loadWbrWeek(state.wbr.weekKey);
       } else {
         showPage(state.insolesPage);
       }
