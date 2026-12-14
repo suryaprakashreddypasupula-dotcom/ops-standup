@@ -4111,6 +4111,14 @@
   function wbrNorm(s) {
     return String(s == null ? "" : s).replace(/\u2014/g, "-").replace(/\s+/g, " ").trim().toLowerCase();
   }
+  // A pack named 12_11 is built at ~12:15 AM on 12/11 and reports on the
+  // previous business day (12/10). The Monday 12_14 pack covers Friday 12/12.
+  // Weeks and day labels use that covered day, not the pack date.
+  function wbrCoveredDate(packDate) {
+    let d = addDays(packDate, -1);
+    while (d.getUTCDay() === 0 || d.getUTCDay() === 6) d = addDays(d, -1);
+    return d;
+  }
   function wbrWeeksFromPacks() {
     const byWeek = new Map();
     const list = nightPacks.length
@@ -4119,19 +4127,26 @@
     list.forEach((p) => {
       const d = p.date || packNightDate(p.label, "");
       if (!d) return;
-      const mon = mondayOf(d);
+      const covered = wbrCoveredDate(d);
+      const mon = mondayOf(covered);
       const key = utcKey(mon);
       if (!byWeek.has(key)) byWeek.set(key, { key, start: mon, end: addDays(mon, 6), packs: [] });
-      byWeek.get(key).packs.push({ ...p, date: d });
+      byWeek.get(key).packs.push({ ...p, date: d, covered: covered });
     });
     const weeks = Array.from(byWeek.values()).sort((a, b) => b.start.getTime() - a.start.getTime());
-    weeks.forEach((w) => w.packs.sort((a, b) => a.date.getTime() - b.date.getTime()));
+    weeks.forEach((w) => {
+      w.packs.sort((a, b) => a.covered.getTime() - b.covered.getTime());
+      // Closed once the Friday report (covering Fri) is in; otherwise week to date.
+      const lastCovered = w.packs[w.packs.length - 1].covered;
+      w.closed = lastCovered.getUTCDay() === 5 || lastCovered.getTime() >= addDays(w.start, 4).getTime();
+    });
     return weeks;
   }
   function wbrDayLabel(pack) {
-    if (!pack.date) return pack.label;
-    const dow = pack.date.toLocaleString("en-US", { weekday: "short", timeZone: "UTC" });
-    return `${dow} ${pack.date.getUTCMonth() + 1}/${pack.date.getUTCDate()}`;
+    const d = pack.covered || pack.date;
+    if (!d) return pack.label;
+    const dow = d.toLocaleString("en-US", { weekday: "short", timeZone: "UTC" });
+    return `${dow} ${d.getUTCMonth() + 1}/${d.getUTCDate()}`;
   }
   function wbrWeekRange(week) {
     const fmt = (d) => d.toLocaleString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
@@ -4378,6 +4393,7 @@
       nav.appendChild(nextBtn);
       bar.appendChild(nav);
       bar.appendChild(el(`<span class="afo-badge">${week.packs.length} nightly ${week.packs.length === 1 ? "report" : "reports"}</span>`));
+      if (!week.closed) bar.appendChild(el(`<span class="afo-badge warn" title="The Friday report has not come in yet. Week numbers are week to date.">Week to date</span>`));
       head.appendChild(bar);
     }
     host.appendChild(head);
@@ -4398,7 +4414,8 @@
 
     // ── 1. Week at a glance ──
     const kpiSec = el(`<div class="wbr-section"></div>`);
-    kpiSec.appendChild(el(`<div class="wbr-section-head"><h3>Week at a glance</h3><span class="legend">Each number is the "Last 7d" row from the ${esc(latest.label)} report. Percentiles are read as published, never averaged.</span></div>`));
+    const weekWord = week.closed ? "Week" : "Week to date";
+    kpiSec.appendChild(el(`<div class="wbr-section-head"><h3>${weekWord} at a glance</h3><span class="legend">Each number is the "Last 7d" row from the ${esc(latest.label)} report (${esc(latest.pack.label)} pack). Percentiles are read as published, never averaged.</span></div>`));
     const kpiGrid = el(`<div class="wbr-kpi-grid"></div>`);
     const kpiCols = team.factories ? team.factories : WBR_FACTORIES.concat(["ALL"]);
     kpiGrid.classList.toggle("one", kpiCols.length === 1);
@@ -4434,9 +4451,9 @@
       if (!has) return;
       const sec = el(`<div class="wbr-section"></div>`);
       const title = fac === "ALL" ? "Day by day" : `${fac} — day by day`;
-      sec.appendChild(el(`<div class="wbr-section-head"><h3>${esc(title)}</h3><span class="legend">Daily = ${esc(dailyLabel)} · Week = latest Last 7d · Click a blue number to see what is behind it</span></div>`));
+      sec.appendChild(el(`<div class="wbr-section-head"><h3>${esc(title)}</h3><span class="legend">Daily = ${esc(dailyLabel)}, labelled by the day it covers · ${weekWord} = latest Last 7d · Click a blue number to see what is behind it</span></div>`));
       const wrap = el(`<div class="grid-wrap"></div>`);
-      const table = el(`<table class="grid wbr-table"><thead><tr><th>Metric</th>${days.map((d) => `<th class="num wbr-day-start">${esc(d.label)}</th>`).join("")}<th class="num wbr-week-col">Week</th></tr></thead><tbody></tbody></table>`);
+      const table = el(`<table class="grid wbr-table"><thead><tr><th>Metric</th>${days.map((d) => `<th class="num wbr-day-start" title="${esc(d.pack.label)} pack">${esc(d.label)}</th>`).join("")}<th class="num wbr-week-col">${weekWord}</th></tr></thead><tbody></tbody></table>`);
       const tb = table.querySelector("tbody");
       let lastGroup = "";
       team.metrics.forEach((m) => {
@@ -4553,7 +4570,7 @@
         || a.station.localeCompare(b.station)
       );
       const wrap = el(`<div class="grid-wrap"></div>`);
-      const headRow1 = `<tr><th rowspan="2">Facility</th><th rowspan="2">Station</th>${days.map((d) => `<th colspan="2" class="wbr-day-head">${esc(d.label)}</th>`).join("")}<th colspan="2" class="wbr-day-head wbr-week-col">Week avg</th></tr>`;
+      const headRow1 = `<tr><th rowspan="2">Facility</th><th rowspan="2">Station</th>${days.map((d) => `<th colspan="2" class="wbr-day-head">${esc(d.label)}</th>`).join("")}<th colspan="2" class="wbr-day-head wbr-week-col">${week.closed ? "Week avg" : "To-date avg"}</th></tr>`;
       const headRow2 = `<tr>${days.map(() => `<th class="wbr-sub-head wbr-day-start">Cust</th><th class="wbr-sub-head">Step</th>`).join("")}<th class="wbr-sub-head wbr-week-col">Cust</th><th class="wbr-sub-head wbr-week-col">Step</th></tr>`;
       const table = el(`<table class="grid wbr-table"><thead>${headRow1}${headRow2}</thead><tbody></tbody></table>`);
       const tb = table.querySelector("tbody");
