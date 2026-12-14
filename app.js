@@ -4113,16 +4113,16 @@
       data: state.wbr.cache[p.id] || { summary: [], delinquency: [] },
     }));
 
-    // 1. Quality & OTD daily + week summary, one table per facility
-    const facRank = { SOLEFORGE: 0, SOLEMATE: 1, TOE_FILLER: 2, ALL: 99 };
+    // 1. Quality & OTD daily + week summary, one table per facility.
+    // Leads review SOLEFORGE and SOLEMATE only.
+    const WBR_FACTORIES = ["SOLEFORGE", "SOLEMATE"];
+    const facRank = { SOLEFORGE: 0, SOLEMATE: 1 };
     const facSet = new Set();
     days.forEach((d) => d.data.summary.forEach((r) => {
       const f = String(r.factory || "").trim();
-      if (f && WBR_METRICS.some((m) => m.name === String(r.metric || "").trim())) facSet.add(f);
+      if (WBR_FACTORIES.includes(f) && WBR_METRICS.some((m) => m.name === String(r.metric || "").trim())) facSet.add(f);
     }));
-    const factories = Array.from(facSet).sort((a, b) =>
-      ((a in facRank ? facRank[a] : 50) - (b in facRank ? facRank[b] : 50)) || a.localeCompare(b)
-    );
+    const factories = Array.from(facSet).sort((a, b) => facRank[a] - facRank[b]);
 
     const latestDay = days[days.length - 1];
     factories.forEach((fac) => {
@@ -4163,17 +4163,23 @@
       host.appendChild(sec);
     });
 
-    // 2. Delinquency by Station — Customer Overdue & Step Overdue only, by facility & station
+    // 2. Delinquency by Station — Customer Overdue & Step Overdue only.
+    // SOLEFORGE and SOLEMATE only. Production is split by its step
+    // (Post-print QA, Gluing, Finishing, Quality Control, …); other groups
+    // stay at the station_group level as on the Delinquency tab.
     const delKey = (f, s) => f + "\t" + s;
     const delRowsMap = new Map();
     const dayDelMaps = days.map((d) => {
       const m = new Map();
       d.data.delinquency.forEach((r) => {
         const f = String(r.factory || "").trim();
-        const s = String(r.station_group || r.station || "").trim();
-        if (!f && !s) return;
+        if (!WBR_FACTORIES.includes(f)) return;
+        const group = String(r.station_group || r.station || "").trim();
+        const status = String(r.status || "").trim();
+        const s = group === "Production" && status ? stationLabel(status) : group;
+        if (!s) return;
         const k = delKey(f, s);
-        if (!delRowsMap.has(k)) delRowsMap.set(k, { factory: f, station: s });
+        if (!delRowsMap.has(k)) delRowsMap.set(k, { factory: f, station: s, group: group, status: status });
         const cur = m.get(k) || { cust: 0, step: 0 };
         cur.cust += num(r.customer_overdue) || 0;
         cur.step += num(r["Step overdue"] != null ? r["Step overdue"] : r.step_overdue) || 0;
@@ -4183,15 +4189,20 @@
     });
 
     const delSec = el(`<div class="wbr-section"></div>`);
-    delSec.appendChild(el(`<div class="wbr-section-head"><h3>Delinquency by Station — Customer Overdue &amp; Step Overdue</h3><span class="legend">Daily counts by facility &amp; station · Week Avg = daily average across this week's reports</span></div>`));
+    delSec.appendChild(el(`<div class="wbr-section-head"><h3>Delinquency by Station — Customer Overdue &amp; Step Overdue</h3><span class="legend">Daily counts by facility &amp; station · Production split by step · Week Avg = daily average across this week's reports</span></div>`));
     if (!delRowsMap.size) {
       delSec.appendChild(el(`<div class="empty">No Delinquency by Station rows in this week's reports.</div>`));
     } else {
-      const stationOrder = { Design: 0, Printing: 1, Production: 2, Shipping: 3, "Shipped to Received": 4, "On Hold": 5, Completed: 6, Overall: 7 };
+      const groupOrder = { Design: 0, Printing: 1, Production: 2, Shipping: 3, "Shipped to Received": 4, "On Hold": 5, Completed: 6, Overall: 7 };
+      const stepOrder = {
+        PRINTING: 0, NEEDS_MANUFACTURING: 1, NEEDS_GRINDING: 2, POST_PRINT_QA: 3,
+        NEEDS_GLUING: 4, NEEDS_FINISHING: 5, NEEDS_QUALITY_CONTROL: 6, NEEDS_ADDON: 7,
+        NEEDS_MATCHING: 8, AWAITING_SHIPMENT: 9, NEEDS_SHIPPING: 10,
+      };
       const delKeys = Array.from(delRowsMap.values()).sort((a, b) =>
-        ((a.factory in facRank ? facRank[a.factory] : 50) - (b.factory in facRank ? facRank[b.factory] : 50))
-        || a.factory.localeCompare(b.factory)
-        || ((a.station in stationOrder ? stationOrder[a.station] : 50) - (b.station in stationOrder ? stationOrder[b.station] : 50))
+        (facRank[a.factory] - facRank[b.factory])
+        || ((a.group in groupOrder ? groupOrder[a.group] : 50) - (b.group in groupOrder ? groupOrder[b.group] : 50))
+        || ((a.status in stepOrder ? stepOrder[a.status] : 50) - (b.status in stepOrder ? stepOrder[b.status] : 50))
         || a.station.localeCompare(b.station)
       );
       const wrap = el(`<div class="grid-wrap"></div>`);
