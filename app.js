@@ -3722,7 +3722,13 @@
 
   // ───────────────────────── AFO (CPO Willowbrook) ─────────────────────────
   function findAfoTab(suffix) {
-    return state.afo.tabs.find((t) => t === suffix) || state.afo.tabs.find((t) => t.endsWith(" " + suffix)) || null;
+    // The nightly workbook renamed "<date> CPO Summary" to "<date> AFO Summary"; accept both.
+    const names = suffix === "CPO Summary" ? ["AFO Summary", "CPO Summary"] : [suffix];
+    for (const n of names) {
+      const hit = state.afo.tabs.find((t) => t === n) || state.afo.tabs.find((t) => t.endsWith(" " + n));
+      if (hit) return hit;
+    }
+    return null;
   }
 
   async function latestAfoId() {
@@ -3737,7 +3743,7 @@
     if (!files.length) return "";
     const looksLikeAfo = (tabs) => tabs.some((t) =>
       t === "AFO Submitted" || t === "AFO Authorized" || t === "AFO Completed" || t === "AFO Notes"
-      || t === "CPO Summary" || t.endsWith(" CPO Summary")
+      || /(^| )(AFO|CPO) Summary$/.test(t)
     );
     for (const f of files) {
       try {
@@ -3825,11 +3831,11 @@
     const afo = state.afo;
     if (afo.loading) { host.appendChild(el(`<div class="empty">Loading CPO Willowbrook workbook…</div>`)); return; }
     if (afo.error) { host.appendChild(el(`<div class="empty">${esc(afo.error)}</div>`)); return; }
-    if (!afo.sheetId) { host.appendChild(el(`<div class="empty">No CPO Willowbrook workbook found in Drive yet. Tonight's run will create it with CPO Summary and the AFO tabs.</div>`)); return; }
+    if (!afo.sheetId) { host.appendChild(el(`<div class="empty">No CPO Willowbrook workbook found in Drive yet. Tonight's run will create it with AFO Summary and the AFO tabs.</div>`)); return; }
     if (!afo.summary.length) {
       const tabs = afo.tabs.length ? afo.tabs.map((t) => `<code>${esc(t)}</code>`).join(", ") : "none";
       const found = findAfoTab("CPO Summary");
-      host.appendChild(el(`<div class="empty">${found ? `The <code>${esc(found)}</code> tab came back empty` : "No CPO Summary tab"} in ${esc(afo.title)}.<br><span class="muted small">Tabs in this workbook: ${tabs}${afo.diag ? `<br>Rows read: ${esc(afo.diag)}` : ""}</span></div>`));
+      host.appendChild(el(`<div class="empty">${found ? `The <code>${esc(found)}</code> tab came back empty` : "No AFO Summary tab"} in ${esc(afo.title)}.<br><span class="muted small">Tabs in this workbook: ${tabs}${afo.diag ? `<br>Rows read: ${esc(afo.diag)}` : ""}</span></div>`));
       return;
     }
     const cols = afo.summaryCols.filter((c) => !isNoteHeader(c));
