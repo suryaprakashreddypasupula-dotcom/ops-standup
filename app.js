@@ -1018,6 +1018,17 @@
   ];
   const PULSE_FACTORIES = ["SOLEFORGE", "SOLEMATE", "ALL"];
   const PULSE_DIVISIONS = ["Design", "Printing", "Production", "Shipping"];
+  const PULSE_STATION_ICON = {
+    Design: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z"/><path d="M20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>`,
+    Printing: `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M3 3h18v13H3V3zm3 3h12v7H6V6z"/><path d="M1.2 16h21.6v3.2H1.2zM9.2 6h5.6v2.6H9.2zM11.2 8.6h1.6v2H11.2zM8.2 11.2h7.6v1.8H8.2z"/></svg>`,
+    Production: `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M3 21V9h13v12H3zm2.2-.8v-3.4h2.8v3.4H5.2zM5.6 11.2h2.4v2.3H5.6zm4.2 0h2.4v2.3H9.8z"/><path d="M13.2 9V3.2h3.4V9z"/></svg>`,
+    Shipping: `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M20 8h-3V4H3a2 2 0 0 0-2 2v11h2.2a2.8 2.8 0 0 1 5.6 0h6.4a2.8 2.8 0 0 1 5.6 0H23v-5l-3-4zM6 18.4a1.6 1.6 0 1 1 0-3.2 1.6 1.6 0 0 1 0 3.2zm12 0a1.6 1.6 0 1 1 0-3.2 1.6 1.6 0 0 1 0 3.2z"/></svg>`,
+    "Customer Support": `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1a9 9 0 0 0-9 9v7a3 3 0 0 0 3 3h3v-8H5v-2a7 7 0 0 1 14 0v2h-4v8h4v1h-7v2h6a3 3 0 0 0 3-3V10a9 9 0 0 0-9-9z"/></svg>`,
+  };
+  function pulseStationHead(name) {
+    const icon = PULSE_STATION_ICON[name] || "";
+    return el(`<h3 class="pulse-station"><span class="pulse-station-icon">${icon}</span><span>${esc(name)}</span></h3>`);
+  }
   const PULSE_KEY_ACCOUNTS = [
     ["Hanger", "hanger"], ["Kempf", "union"], ["Formotion", "formotion"], ["Elizur", "elizur"],
     ["Horizon", "horizon"], ["Upperline", "upperline"], ["Curalta", "curalta"],
@@ -1137,7 +1148,7 @@
     const rows = state.summary.filter((r) =>
       pulseNorm(r.metric) === pulseNorm(metric)
       && String(r.timeframe || "").trim() === tf
-      && PULSE_FACTORIES.includes(String(r.factory || "").trim()));
+      && (String(r.factory || "").trim() === "SOLEFORGE" || String(r.factory || "").trim() === "SOLEMATE"));
     const rank = (f) => PULSE_FACTORIES.indexOf(String(f || "").trim());
     return rows.sort((a, b) => rank(a.factory) - rank(b.factory));
   }
@@ -1152,7 +1163,9 @@
     return false;
   }
   function pulseSummaryTable(rows) {
-    const cols = state.summaryCols.filter((c) => !isNoteHeader(c));
+    let cols = state.summaryCols.filter((c) => !isNoteHeader(c));
+    const factories = rows.map((r) => String(r.factory || "").trim());
+    if (factories.length && factories.every((f) => f === "ALL")) cols = cols.filter((c) => c !== "factory");
     const wrap = el(`<div class="grid-wrap"></div>`);
     const table = el(`<table class="grid"><thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join("")}<th>Notes</th></tr></thead><tbody></tbody></table>`);
     const tb = table.querySelector("tbody");
@@ -1185,7 +1198,7 @@
           td.className = "num"; td.textContent = n;
           if (n === 0) td.classList.add("zero");
           else {
-            td.classList.add("pulse-text-bad");
+            if (c === "customer_overdue" || c === "Step overdue") td.classList.add("pulse-text-bad");
             if (state.hasDetail) {
               td.classList.add("clickable");
               td.title = `Show the ${n} PO(s) behind ${COL_LABELS[c] || c}`;
@@ -1214,54 +1227,188 @@
     wrap.appendChild(table);
     return wrap;
   }
-  function pulseKeyTable(company, key, division) {
-    const cols = state[key + "Cols"] || [];
-    const all = state[key] || [];
-    if (!cols.length || !all.length) return null;
-    const dayCol = tatDayColumn(cols, all);
-    if (!dayCol) return null;
-    const rows = all.filter((r) => {
-      const days = tatDayValue(r[dayCol]);
-      if (days == null || days < PULSE_KEY_DAYS) return false;
-      const station = holdField(r, /^station$/i) || holdField(r, /^(sub_status|current_status|status)$/i);
-      const group = holdField(r, /^station_group$/i);
-      return pulseDivision(group, station) === division;
-    });
-    if (!rows.length) return null;
-    const wbIndex = workbenchIndex();
-    const wrap = el(`<div class="grid-wrap"></div>`);
-    const table = document.createElement("table");
-    table.className = "grid";
-    const hr = document.createElement("tr");
-    cols.forEach((c) => {
-      const th = document.createElement("th");
-      th.textContent = c;
-      hr.appendChild(th);
-    });
-    const thead = document.createElement("thead");
-    thead.appendChild(hr);
-    const tb = document.createElement("tbody");
-    rows.forEach((r) => {
-      const tr = document.createElement("tr");
-      cols.forEach((c) => {
-        const td = document.createElement("td");
-        const text = r[c] == null ? "" : String(r[c]);
-        if (c === dayCol) {
-          td.className = "num pulse-text-bad";
-          td.textContent = text;
-        } else if (text && isPoCol(c)) {
-          const wb = holdWorkbench(r, text, wbIndex);
-          if (wb) td.innerHTML = pulseWorkbenchLink(text, wb);
-          else td.textContent = text;
-          if (orderOnExternalHold(r, text)) td.appendChild(el(`<span class="hold-tag">External hold</span>`));
-        } else td.textContent = text;
-        tr.appendChild(td);
+  // Same column set across Hanger, Kempf, and the rest is one table.
+  // The account name is a column, not a new heading and a repeated header.
+  function pulseKeyTables(division) {
+    const groups = new Map();
+    PULSE_KEY_ACCOUNTS.forEach(([company, key]) => {
+      const cols = state[key + "Cols"] || [];
+      const all = state[key] || [];
+      if (!cols.length || !all.length) return;
+      const dayCol = tatDayColumn(cols, all);
+      if (!dayCol) return;
+      const sig = cols.join("\0");
+      all.forEach((r) => {
+        const days = tatDayValue(r[dayCol]);
+        if (days == null || days < PULSE_KEY_DAYS) return;
+        const station = holdField(r, /^station$/i) || holdField(r, /^(sub_status|current_status|status)$/i);
+        const group = holdField(r, /^station_group$/i);
+        if (pulseDivision(group, station) !== division) return;
+        if (!groups.has(sig)) groups.set(sig, { cols, dayCol, rows: [] });
+        groups.get(sig).rows.push({ company, row: r, days });
       });
-      tb.appendChild(tr);
     });
-    table.append(thead, tb);
-    wrap.appendChild(table);
-    return wrap;
+    const wbIndex = workbenchIndex();
+    return [...groups.values()].map((g) => {
+      g.rows.sort((a, b) => b.days - a.days || a.company.localeCompare(b.company));
+      const accountHeader = g.cols.some((c) => /^company$/i.test(String(c).trim())) ? "Account" : "Company";
+      const wrap = el(`<div class="grid-wrap"></div>`);
+      const table = document.createElement("table");
+      table.className = "grid";
+      const hr = document.createElement("tr");
+      [accountHeader].concat(g.cols).forEach((c) => {
+        const th = document.createElement("th");
+        th.textContent = c;
+        hr.appendChild(th);
+      });
+      const thead = document.createElement("thead");
+      thead.appendChild(hr);
+      const tb = document.createElement("tbody");
+      let lastAccount = null;
+      g.rows.forEach((item) => {
+        const tr = document.createElement("tr");
+        if (lastAccount !== null && item.company !== lastAccount) tr.classList.add("factory-start");
+        lastAccount = item.company;
+        const accountTd = document.createElement("td");
+        accountTd.textContent = item.company;
+        accountTd.className = "text";
+        tr.appendChild(accountTd);
+        g.cols.forEach((c) => {
+          const td = document.createElement("td");
+          const text = item.row[c] == null ? "" : String(item.row[c]);
+          if (c === g.dayCol) {
+            td.className = "num pulse-text-bad";
+            td.textContent = text;
+          } else if (text && isPoCol(c)) {
+            const wb = holdWorkbench(item.row, text, wbIndex);
+            if (wb) td.innerHTML = pulseWorkbenchLink(text, wb);
+            else td.textContent = text;
+            if (orderOnExternalHold(item.row, text)) td.appendChild(el(`<span class="hold-tag">External hold</span>`));
+          } else td.textContent = text;
+          tr.appendChild(td);
+        });
+        tb.appendChild(tr);
+      });
+      table.append(thead, tb);
+      wrap.appendChild(table);
+      return wrap;
+    });
+  }
+  const PULSE_TTFR = "Pylon BH TTFR P99 — Inbound (min)";
+  function pulseTtfrRows() {
+    const mine = state.summary.filter((r) => pulseNorm(r.metric) === pulseNorm(PULSE_TTFR));
+    const inWindow = mine.filter((r) => {
+      const tf = String(r.timeframe || "").trim();
+      return tf === "Last 2d" || tf === "Last 2bd";
+    });
+    const rows = inWindow.length ? inWindow : mine;
+    const facilities = rows.filter((r) => {
+      const f = String(r.factory || "").trim();
+      return f === "SOLEFORGE" || f === "SOLEMATE";
+    });
+    if (facilities.length) return facilities.sort((a, b) => (a.factory === "SOLEMATE") - (b.factory === "SOLEMATE"));
+    const all = rows.find((r) => String(r.factory || "").trim() === "ALL") || rows[0];
+    return all ? [all] : [];
+  }
+  function pulseBandTone(metric, value) {
+    const n = num(value);
+    if (n == null) return "";
+    const m = pulseNorm(metric);
+    if (m === pulseNorm(PULSE_TTFR)) return n < 2 ? "good" : "bad";
+    if (m === pulseNorm("Customer Reject (Remake) %")) return n < 2 ? "good" : "bad";
+    if (m === pulseNorm("Overall Reject Rate")) return n <= 5 ? "good" : "bad";
+    return "";
+  }
+  function pulseBandLabel(metric) {
+    const m = pulseNorm(metric);
+    if (m === pulseNorm("Overall TAT P99 (BD)")) return "TAT P99";
+    if (m === pulseNorm("Customer Reject (Remake) %")) return "Customer remake";
+    if (m === pulseNorm("Overall Reject Rate")) return "Reject rate";
+    if (m === pulseNorm(PULSE_TTFR)) return "Inbound TTFR P99";
+    return metric;
+  }
+  function pulseBandUnit(metric) {
+    if (/TAT P99/.test(metric)) return "BD";
+    if (pulseNorm(metric) === pulseNorm(PULSE_TTFR)) return "min";
+    return "";
+  }
+  function pulseOpenSummary(r) {
+    const inboundLine = pylonInboundLine(r.metric);
+    const drillKind = pylonWaitKind(r.metric) || (inboundLine ? "inbound:" + inboundLine : "");
+    if (drillKind && state.hasPylon) {
+      openPylonDrawer(r, pylonTicketsFor(r, drillKind), drillKind);
+      return true;
+    }
+    if (num(r.value) === 0) return false;
+    const list = ordersForMetric(r);
+    if (list.length) { openSummaryDrawer(r, list, "order"); return true; }
+    const insoles = insolesForMetric(r);
+    if (insoles.length) { openSummaryDrawer(r, insoles, "insole"); return true; }
+    return false;
+  }
+  function pulseStat(r, hero) {
+    const stat = el(`<div class="pulse-stat${hero ? " hero" : ""}"></div>`);
+    const tone = r ? pulseBandTone(r.metric, r.value) : "";
+    const unit = r ? pulseBandUnit(r.metric) : "";
+    let shown = "—";
+    if (r) {
+      shown = String(r.value == null ? "" : r.value).trim() || "—";
+      if (shown !== "—" && !shown.includes("%") && (/%/.test(r.metric) || pulseNorm(r.metric) === pulseNorm("Overall Reject Rate"))) shown += "%";
+    }
+    const value = el(`<div class="pulse-stat-value${tone ? " is-" + tone : ""}">${esc(shown)}${unit ? `<span>${esc(unit)}</span>` : ""}</div>`);
+    if (r && pulseOpenSummary) {
+      const inboundLine = pylonInboundLine(r.metric);
+      const drillKind = pylonWaitKind(r.metric) || (inboundLine ? "inbound:" + inboundLine : "");
+      const can = (drillKind && state.hasPylon) || (num(r.value) !== 0 && (ordersForMetric(r).length || insolesForMetric(r).length));
+      if (can) {
+        value.classList.add("is-link");
+        value.title = "Open what is behind this number";
+        value.onclick = () => pulseOpenSummary(r);
+      }
+    }
+    stat.appendChild(value);
+    stat.appendChild(el(`<div class="pulse-stat-label">${esc(r ? pulseBandLabel(r.metric) : "")}</div>`));
+    if (r) {
+      const note = el(`<div class="pulse-banner-note"></div>`);
+      const placeholder = `Why is ${r.metric} at ${r.value}?`;
+      const paint = () => {
+        fillNotes(note, notesForMetric(r), paint, placeholder);
+        const btn = el(`<button type="button" class="linklike">${notesForMetric(r).length ? "Note" : "Note"}</button>`);
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          showNoteEditor(note, "", placeholder, paint, async (text) => {
+            await addRowNote(findTab("Ops Summary"), state.summaryCols, r, text);
+            toast("Note saved");
+            paint();
+          }, false);
+        };
+        note.appendChild(btn);
+      };
+      paint();
+      stat.appendChild(note);
+    }
+    return stat;
+  }
+  function pulseBanner() {
+    const metrics = ["Overall TAT P99 (BD)", "Customer Reject (Remake) %", "Overall Reject Rate"];
+    const band = el(`<div class="pulse-banner"></div>`);
+    ["SOLEFORGE", "SOLEMATE"].forEach((factory) => {
+      const card = el(`<article class="pulse-banner-card"></article>`);
+      card.appendChild(el(`<h3>${esc(factory)}</h3>`));
+      metrics.forEach((metric) => {
+        const row = pulseRowsFor(metric, PULSE_TF).find((r) => String(r.factory).trim() === factory) || null;
+        card.appendChild(pulseStat(row, false));
+        if (!row) card.lastChild.querySelector(".pulse-stat-label").textContent = pulseBandLabel(metric);
+      });
+      band.appendChild(card);
+    });
+    const support = el(`<article class="pulse-banner-card support"></article>`);
+    support.appendChild(el(`<h3>Customer Support</h3>`));
+    const ttfr = pulseTtfrRows()[0] || null;
+    support.appendChild(pulseStat(ttfr, true));
+    if (!ttfr) support.lastChild.querySelector(".pulse-stat-label").textContent = "Inbound TTFR P99";
+    band.appendChild(support);
+    return band;
   }
   function pulseHoldTable(rows, dayCol) {
     const cols = state.holdCols.filter((c) => !isNoteHeader(c));
@@ -1310,16 +1457,14 @@
       host.appendChild(el(`<div class="empty">No Ops Summary or Delinquency by Station tab in this Sheet.</div>`));
       return;
     }
-    host.appendChild(el(`<div class="page-head"><h2>The 15-Minute Pulse</h2><span class="legend">Last 2 days. Same columns as the reports. Click a number to open the orders or tickets. A red number needs a look. The row itself stays plain. Notes save on the same Ops Summary, Delinquency, or On Hold row.</span></div>`));
+    host.appendChild(el(`<div class="page-head"><h2>The 15-Minute Pulse</h2><span class="legend">Last 2 days. Click a number to open the orders or tickets.</span></div>`));
 
-    const plant = ["Overall TAT P99 (BD)", "Customer Reject (Remake) %", "Overall Reject Rate"]
-      .flatMap((metric) => pulseRowsFor(metric, PULSE_TF));
-    if (plant.length) host.appendChild(pulseSummaryTable(plant));
+    host.appendChild(pulseBanner());
 
     const keyOrders = pulseKeyAccountOrders();
     PULSE_DIVISIONS.forEach((division) => {
       const sec = el(`<section class="pulse-section"></section>`);
-      sec.appendChild(el(`<h3>${esc(division)}</h3>`));
+      sec.appendChild(pulseStationHead(division));
       if (division === "Printing") sec.appendChild(el(`<div class="pulse-kicker">Post-print QA is included here.</div>`));
       const comp = pulseRowsFor(division + " Compliance %", PULSE_TF);
       if (comp.length) sec.appendChild(pulseSummaryTable(comp));
@@ -1328,22 +1473,20 @@
         sec.appendChild(el(`<div class="pulse-label">Delinquency by Station</div>`));
         sec.appendChild(pulseDelinqTable(overdue));
       }
-      const mine = PULSE_KEY_ACCOUNTS
-        .map(([company, key]) => ({ company, node: pulseKeyTable(company, key, division) }))
-        .filter((x) => x.node);
+      const mine = pulseKeyTables(division);
       if (!comp.length && !overdue.length && !mine.length && !keyOrders.some((o) => o.division === division)) {
         sec.appendChild(el(`<p class="pulse-empty">Nothing overdue, and no key-account order at day ${PULSE_KEY_DAYS} or more.</p>`));
       }
-      mine.forEach((x) => {
-        sec.appendChild(el(`<div class="pulse-label">${esc(x.company)} · day ${PULSE_KEY_DAYS} or more</div>`));
-        sec.appendChild(x.node);
-      });
+      if (mine.length) {
+        sec.appendChild(el(`<div class="pulse-label">Key accounts · day ${PULSE_KEY_DAYS} or more</div>`));
+        mine.forEach((node) => sec.appendChild(node));
+      }
       host.appendChild(sec);
     });
 
     const cs = el(`<section class="pulse-section"></section>`);
-    cs.appendChild(el(`<h3>Customer Support</h3>`));
-    const csRows = pulseCsRows();
+    cs.appendChild(pulseStationHead("Customer Support"));
+    const csRows = pulseCsRows().filter((r) => pulseNorm(r.metric) !== pulseNorm(PULSE_TTFR));
     if (csRows.length) cs.appendChild(pulseSummaryTable(csRows));
     else cs.appendChild(el(`<p class="pulse-empty">No Last 2 day Pylon rows on this night's Ops Summary.</p>`));
     const holds = pulseHoldRows();
