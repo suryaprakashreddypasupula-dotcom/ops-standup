@@ -454,7 +454,21 @@ table.grid td.notecell { vertical-align: top; }
   display: flex; flex-direction: column; box-shadow: -16px 0 40px rgba(15, 23, 42, .12);
 }
 .drawer-head { display: flex; align-items: flex-start; gap: 10px; padding: 16px 18px; border-bottom: 1px solid var(--border); background: #fff; }
-.drawer-head > div { flex: 1; }
+.drawer-head > div:first-child { flex: 1; }
+.drawer-tools { display: flex; align-items: center; gap: 6px; flex: none; padding-top: 2px; }
+.copy-btn {
+  display: inline-flex; align-items: center; gap: 5px;
+  font: inherit; font-size: 12px; font-weight: 600; line-height: 1;
+  padding: 5px 8px; border: 1px solid var(--border); border-radius: 8px;
+  background: #fff; color: var(--accent); cursor: pointer;
+}
+.copy-btn:hover { background: var(--hover); }
+.copy-btn svg {
+  width: 14px; height: 14px; display: block;
+  fill: none; stroke: currentColor; stroke-width: 1.75;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.pulse-copybar { display: flex; justify-content: flex-end; gap: 6px; margin: 0 0 6px; }
 .drawer-title { font-weight: 700; font-size: 16px; letter-spacing: -.02em; }
 .drawer-body { flex: 1; overflow: auto; padding: 12px 16px 24px; }
 .scrim { position: fixed; inset: 0; background: rgba(15, 23, 42, .25); z-index: 30; }

@@ -110,6 +110,79 @@
     const t = $("toast"); t.textContent = msg; t.className = "toast" + (isErr ? " error" : ""); t.hidden = false;
     clearTimeout(toast._h); toast._h = setTimeout(() => { t.hidden = true; }, isErr ? 6000 : 2500);
   }
+  const COPY_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M6 15H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v1"/></svg>`;
+  function copyText(text, html, msg) {
+    const finish = (ok) => toast(ok ? msg : "Could not copy", !ok);
+    const legacy = () => {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.top = "0";
+      ta.style.left = "0";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      let ok = false;
+      try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+      ta.remove();
+      return ok;
+    };
+    const plain = () => {
+      if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text).then(() => true, () => false);
+      return Promise.resolve(false);
+    };
+    if (html && navigator.clipboard && window.ClipboardItem) {
+      const item = new ClipboardItem({
+        "text/plain": new Blob([text], { type: "text/plain" }),
+        "text/html": new Blob([html], { type: "text/html" }),
+      });
+      navigator.clipboard.write([item]).then(() => finish(true), () => plain().then((ok) => finish(ok || legacy())));
+      return;
+    }
+    plain().then((ok) => finish(ok || legacy()));
+  }
+  function copyCell(v) {
+    const s = String(v == null ? "" : v).replace(/\r?\n/g, " ").trim();
+    return /[\t"]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+  function copyTable(headers, rows) {
+    const tsv = [headers].concat(rows).map((r) => r.map(copyCell).join("\t")).join("\n");
+    const html = "<table><thead><tr>" + headers.map((h) => "<th>" + esc(h) + "</th>").join("") + "</tr></thead><tbody>"
+      + rows.map((r) => "<tr>" + r.map((c) => "<td>" + esc(c) + "</td>").join("") + "</tr>").join("")
+      + "</tbody></table>";
+    copyText(tsv, html, "Copied the table");
+  }
+  function copyIdList(lines, one, many) {
+    const seen = new Set();
+    const clean = [];
+    (lines || []).forEach((s) => {
+      const t = String(s == null ? "" : s).trim();
+      if (!t || seen.has(t)) return;
+      seen.add(t);
+      clean.push(t);
+    });
+    if (!clean.length) { toast("Nothing to copy", true); return; }
+    copyText(clean.join("\n"), "", "Copied " + clean.length + " " + (clean.length === 1 ? one : many));
+  }
+  function copyButton(label, title, onClick) {
+    const btn = el(`<button type="button" class="copy-btn" title="${esc(title)}" aria-label="${esc(title)}">${COPY_ICON}<span>${esc(label)}</span></button>`);
+    btn.onclick = (e) => { e.preventDefault(); e.stopPropagation(); onClick(); };
+    return btn;
+  }
+  function clearDrawerCopy() {
+    const host = $("drawer-tools");
+    if (host) host.innerHTML = "";
+  }
+  function setDrawerCopy(label, title, lines, one, many) {
+    const host = $("drawer-tools");
+    if (!host) return;
+    host.innerHTML = "";
+    const clean = (lines || []).map((s) => String(s == null ? "" : s).trim()).filter(Boolean);
+    if (!clean.length) return;
+    host.appendChild(copyButton(label, title, () => copyIdList(clean, one, many)));
+  }
   function parseSheetId(s) {
     s = String(s || "").trim();
     const m = s.match(/\/d\/([a-zA-Z0-9-_]+)/);
@@ -1252,7 +1325,24 @@
     return [...groups.values()].map((g) => {
       g.rows.sort((a, b) => b.days - a.days || a.company.localeCompare(b.company));
       const accountHeader = g.cols.some((c) => /^company$/i.test(String(c).trim())) ? "Account" : "Company";
+      const headers = [accountHeader].concat(g.cols);
+      const poCols = g.cols.filter(isPoCol);
+      const copiedRows = g.rows.map((item) => [item.company].concat(g.cols.map((c) => {
+        const text = item.row[c] == null ? "" : String(item.row[c]);
+        return text && isPoCol(c) && orderOnExternalHold(item.row, text) ? text + " · External hold" : text;
+      })));
+      const pos = [];
+      g.rows.forEach((item) => {
+        poCols.forEach((c) => {
+          const text = item.row[c] == null ? "" : String(item.row[c]).trim();
+          if (text) pos.push(text);
+        });
+      });
       const wrap = el(`<div class="grid-wrap"></div>`);
+      const bar = el(`<div class="pulse-copybar"></div>`);
+      bar.appendChild(copyButton("Table", "Copy this table", () => copyTable(headers, copiedRows)));
+      if (pos.length) bar.appendChild(copyButton("POs", "Copy the PO numbers", () => copyIdList(pos, "PO", "POs")));
+      wrap.appendChild(bar);
       const table = document.createElement("table");
       table.className = "grid";
       const hr = document.createElement("tr");
@@ -1560,6 +1650,7 @@
 
   // ───────────────────────── drawer (PO list) ─────────────────────────
   function openDrawer(row, col) {
+    clearDrawerCopy();
     const list = detailFor(row, col);
     const gridN = num(row[col]);
     $("drawer-title").textContent = `${row.factory} · ${row.station_group} · ${row.status}`;
@@ -1633,9 +1724,11 @@
       body.appendChild(card);
     });
 
+    setDrawerCopy("POs", "Copy the PO numbers", list.map((d) => d.po_number), "PO", "POs");
     $("drawer").hidden = false; $("scrim").hidden = false;
   }
   function openSummaryDrawer(row, list, unit) {
+    clearDrawerCopy();
     unit = unit || "order";
     const gridN = num(row.value);
     const countMetric = COUNT_METRICS.has(row.metric);
@@ -1700,6 +1793,7 @@
       card.appendChild(notesDiv); card.appendChild(act);
       body.appendChild(card);
     });
+    setDrawerCopy("POs", "Copy the PO numbers", list.map((d) => d.po_number), "PO", "POs");
     $("drawer").hidden = false; $("scrim").hidden = false;
   }
 
@@ -1821,6 +1915,7 @@
     return list;
   }
   function openPylonDrawer(row, list, kind) {
+    clearDrawerCopy();
     const gridN = num(row.value);
     $("drawer-title").textContent = row.metric;
     let sub = kind === "open"
@@ -1846,10 +1941,11 @@
       if (meta.length) card.appendChild(el(`<div class="po-meta">${meta.join(" · ")}</div>`));
       body.appendChild(card);
     });
+    setDrawerCopy("Tickets", "Copy the ticket numbers", list.map((t) => t.ticket_number), "ticket", "tickets");
     $("drawer").hidden = false; $("scrim").hidden = false;
   }
 
-  function closeDrawer() { $("drawer").hidden = true; $("scrim").hidden = true; }
+  function closeDrawer() { clearDrawerCopy(); $("drawer").hidden = true; $("scrim").hidden = true; }
 
   // ───────────────────────── page 3: Prev Day by Person ─────────────────────────
   // Scoreboard only. Reads the Prev Day by Person tab already on the Sheet.
@@ -3844,6 +3940,7 @@
     return out;
   }
   function openVolumeDrawer(model, company) {
+    clearDrawerCopy();
     const all = company == null;
     const hist = volumeHistory(model, all ? null : company);
     const sheetRows = model.rowsForWeek(model.current).filter((r) => all || model.companyOf(r) === company);
@@ -4805,6 +4902,7 @@
 
   // Read-only PO / insole list for a Weekly Business Review cell.
   function openWbrDrawer(title, sub, list, unit) {
+    clearDrawerCopy();
     $("drawer-title").textContent = title;
     $("drawer-sub").textContent = sub;
     const body = $("drawer-body"); body.innerHTML = "";
@@ -4826,6 +4924,7 @@
     $("drawer").hidden = false; $("scrim").hidden = false;
   }
   function openWbrPylonDrawer(title, sub, list) {
+    clearDrawerCopy();
     $("drawer-title").textContent = title;
     $("drawer-sub").textContent = sub;
     const body = $("drawer-body"); body.innerHTML = "";
@@ -4850,6 +4949,7 @@
     $("drawer").hidden = false; $("scrim").hidden = false;
   }
   function openWbrDelinquencyDrawer(day, item, col, list) {
+    clearDrawerCopy();
     const label = col === "customer_overdue" ? "Customer overdue" : "Step overdue";
     $("drawer-title").textContent = `${item.factory} · ${item.station}`;
     $("drawer-sub").textContent = `${day.label} · ${label}: ${list.length} PO${list.length === 1 ? "" : "s"}`;
