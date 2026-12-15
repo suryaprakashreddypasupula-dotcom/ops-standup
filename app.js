@@ -78,6 +78,7 @@
     handleCompany: "",
     mode: "insoles",
     insolesPage: "summary",
+    pulseTf: "Last 2d",
     afoPage: "afo-summary",
     wbrPage: "wbr-overview",
     wbr: {
@@ -936,53 +937,368 @@
     let lastFactory = null;
     const viewRows = isTodayPack() ? companyRowsForView(state.summary) : state.summary;
     viewRows.forEach((r) => {
-      const tr = document.createElement("tr");
+      const tr = summaryRowTr(r, cols);
       if (r.factory !== lastFactory && lastFactory !== null) tr.classList.add("factory-start");
       lastFactory = r.factory;
-      cols.forEach((c) => {
-        const td = document.createElement("td"); const v = r[c];
-        if (c === "value" && num(v) !== null) {
-          td.className = "num"; td.textContent = v;
-          // Customer Support rows are whatever this night's Sheet wrote, in
-          // that order. A completed count of 0 stays. Blank outbound TTFR
-          // rows are not added back.
-          const inboundLine = pylonInboundLine(r.metric);
-          const drillKind = pylonWaitKind(r.metric) || (inboundLine ? "inbound:" + inboundLine : "");
-          if (drillKind && state.hasPylon) {
-            td.classList.add("drill");
-            td.title = "Show the tickets behind this number";
-            td.onclick = () => openPylonDrawer(r, pylonTicketsFor(r, drillKind), drillKind);
-          }
-          const list = drillKind ? [] : ordersForMetric(r);
-          const insoles = list.length ? [] : (drillKind ? [] : insolesForMetric(r));
-          if (list.length && num(v) !== 0) {
-            td.classList.add("drill");
-            td.title = "Show the orders behind this number";
-            td.onclick = () => openSummaryDrawer(r, list, "order");
-          } else if (insoles.length && num(v) !== 0) {
-            td.classList.add("drill");
-            td.title = `Show the ${insoles.length} insole${insoles.length === 1 ? "" : "s"} behind this number`;
-            td.onclick = () => openSummaryDrawer(r, insoles, "insole");
-          }
-        }
-        else { td.textContent = v; if (c === "metric") td.className = "text"; }
-        tr.appendChild(td);
-      });
-      const noteTd = document.createElement("td"); noteTd.className = "notecell";
-      const placeholder = `Why is ${r.metric} at ${r.value}?`;
-      const paint = () => { fillNotes(noteTd, notesForMetric(r), paint, placeholder); noteTd.classList.toggle("empty", !notesForMetric(r).length); };
-      paint();
-      noteTd.onclick = (e) => {
-        if (e.target.closest(".note-editor, .linklike, .note-entry")) return;
-        showNoteEditor(noteTd, "", placeholder, paint, async (text) => {
-          await addRowNote(findTab("Ops Summary"), state.summaryCols, r, text);
-          toast("Note saved"); paint();
-        }, false);
-      };
-      tr.appendChild(noteTd);
       tb.appendChild(tr);
     });
     wrap.appendChild(table); host.appendChild(wrap);
+    if (state.page === "pulse") renderPulse();
+  }
+
+  // One Ops Summary row: value cell drills into orders / insoles / tickets,
+  // the Notes cell writes to that row on the Ops Summary tab. Shared by the
+  // Ops Summary page and The 15-Minute Pulse so both behave the same.
+  function summaryRowTr(r, cols) {
+    const tr = document.createElement("tr");
+    cols.forEach((c) => {
+      const td = document.createElement("td"); const v = r[c];
+      if (c === "value" && num(v) !== null) {
+        td.className = "num"; td.textContent = v;
+        // Customer Support rows are whatever this night's Sheet wrote, in
+        // that order. A completed count of 0 stays. Blank outbound TTFR
+        // rows are not added back.
+        const inboundLine = pylonInboundLine(r.metric);
+        const drillKind = pylonWaitKind(r.metric) || (inboundLine ? "inbound:" + inboundLine : "");
+        if (drillKind && state.hasPylon) {
+          td.classList.add("drill");
+          td.title = "Show the tickets behind this number";
+          td.onclick = () => openPylonDrawer(r, pylonTicketsFor(r, drillKind), drillKind);
+        }
+        const list = drillKind ? [] : ordersForMetric(r);
+        const insoles = list.length ? [] : (drillKind ? [] : insolesForMetric(r));
+        if (list.length && num(v) !== 0) {
+          td.classList.add("drill");
+          td.title = "Show the orders behind this number";
+          td.onclick = () => openSummaryDrawer(r, list, "order");
+        } else if (insoles.length && num(v) !== 0) {
+          td.classList.add("drill");
+          td.title = `Show the ${insoles.length} insole${insoles.length === 1 ? "" : "s"} behind this number`;
+          td.onclick = () => openSummaryDrawer(r, insoles, "insole");
+        }
+      }
+      else { td.textContent = v; if (c === "metric") td.className = "text"; }
+      tr.appendChild(td);
+    });
+    const noteTd = document.createElement("td"); noteTd.className = "notecell";
+    const placeholder = `Why is ${r.metric} at ${r.value}?`;
+    const paint = () => { fillNotes(noteTd, notesForMetric(r), paint, placeholder); noteTd.classList.toggle("empty", !notesForMetric(r).length); };
+    paint();
+    noteTd.onclick = (e) => {
+      if (e.target.closest(".note-editor, .linklike, .note-entry")) return;
+      showNoteEditor(noteTd, "", placeholder, paint, async (text) => {
+        await addRowNote(findTab("Ops Summary"), state.summaryCols, r, text);
+        toast("Note saved"); paint();
+      }, false);
+    };
+    tr.appendChild(noteTd);
+    return tr;
+  }
+
+  // ───────────────────────── The 15-Minute Pulse ─────────────────────────
+  // One list for the standup, read top to bottom: the scorecard, then each
+  // division's SLA misses and key-account orders at day 4+, then Customer
+  // Support, then On Hold External at day 1+. Every number and note is the
+  // same row the Ops Summary / Delinquency / On Hold tabs show, so a note
+  // written here shows there and the reverse.
+  const PULSE_SCORE_METRICS = [
+    "Design Compliance %", "Printing Compliance %", "Production Compliance %", "Shipping Compliance %",
+    "Overall TAT P99 (BD)", "Customer Reject (Remake) %", "Overall Reject Rate",
+  ];
+  const PULSE_CS_METRICS = [
+    "Pylon Ticket Volume",
+    "Pylon BH TTFR P99 — Inbound (min)",
+    "Pylon Ticket Volume — Outbound",
+    "Pylon Waiting on SF/Eng — Completed (count)",
+    "Pylon BH TTR P90 — Waiting on SF/Eng (BH hrs)",
+    "Pylon Ticket Volume — Inbound — Clinical",
+    "Pylon Ticket Volume — Inbound — Intelligence",
+    "Pylon Ticket Volume — Inbound — Marketplace",
+    "Pylon Ticket Volume — Inbound — Untagged",
+  ];
+  const PULSE_FACTORIES = ["SOLEFORGE", "SOLEMATE", "ALL"];
+  const PULSE_DIVISIONS = ["Design", "Printing", "Production", "Shipping"];
+  const PULSE_KEY_ACCOUNTS = [
+    ["Hanger", "hanger"], ["Kempf", "union"], ["Formotion", "formotion"], ["Elizur", "elizur"],
+    ["Horizon", "horizon"], ["Upperline", "upperline"], ["Curalta", "curalta"],
+  ];
+  const PULSE_KEY_DAYS = 4;
+  const PULSE_HOLD_DAYS = 1;
+  const PULSE_TF_ORDER = ["Last 2d", "Last 2bd", "Last 7d", "Last 14d", "Last 30d", "All Time"];
+
+  function pulseNorm(s) { return String(s || "").replace(/\u2014/g, "-").replace(/\s+/g, " ").trim().toLowerCase(); }
+  function pulseMetricIndex(list, metric) {
+    const m = pulseNorm(metric);
+    return list.findIndex((x) => pulseNorm(x) === m);
+  }
+  // Which division owns a station. Post-print QA sits in Production on the
+  // Sheet but the printing team works it, same rule as the Weekly Business Review.
+  function pulseDivision(group, status) {
+    const st = String(status || "").trim().toUpperCase().replace(/[\s-]+/g, "_");
+    const g = String(group || "").trim();
+    if (st === "POST_PRINT_QA" || /^POST_PRINT_QA/.test(st)) return "Printing";
+    if (PULSE_DIVISIONS.includes(g)) return g;
+    if (/^(PRINTING|NEEDS_MANUFACTURING|NEEDS_GRINDING)/.test(st)) return "Printing";
+    if (/^(NEEDS_GLUING|NEEDS_FINISHING|NEEDS_QUALITY_CONTROL|NEEDS_ADDON|NEEDS_MATCHING)/.test(st)) return "Production";
+    if (/^(NEEDS_SHIPPING|AWAITING_SHIPMENT)/.test(st) || /shipping/i.test(status || "")) return "Shipping";
+    if (/^DRAFT/.test(st) || /design|validation/i.test(status || "")) return "Design";
+    return "";
+  }
+  function pulseScoreTimeframes() {
+    const seen = new Set();
+    state.summary.forEach((r) => {
+      if (pulseMetricIndex(PULSE_SCORE_METRICS, r.metric) < 0) return;
+      if (PULSE_FACTORIES.includes(String(r.factory || "").trim())) seen.add(String(r.timeframe || "").trim());
+    });
+    const order = (t) => { const i = PULSE_TF_ORDER.indexOf(t); return i < 0 ? 50 : i; };
+    return Array.from(seen).filter(Boolean).sort((a, b) => order(a) - order(b) || a.localeCompare(b));
+  }
+  function pulseScoreRows(tf) {
+    const rows = state.summary.filter((r) =>
+      String(r.timeframe || "").trim() === tf
+      && PULSE_FACTORIES.includes(String(r.factory || "").trim())
+      && pulseMetricIndex(PULSE_SCORE_METRICS, r.metric) >= 0);
+    const fRank = (f) => PULSE_FACTORIES.indexOf(String(f || "").trim());
+    return rows.sort((a, b) =>
+      pulseMetricIndex(PULSE_SCORE_METRICS, a.metric) - pulseMetricIndex(PULSE_SCORE_METRICS, b.metric)
+      || fRank(a.factory) - fRank(b.factory));
+  }
+  // Customer Support reads the single-day rows: Yesterday (M_D) when the
+  // night wrote one, otherwise Last 2bd, otherwise whatever the metric has.
+  function pulseCsRows() {
+    const out = [];
+    PULSE_CS_METRICS.forEach((metric) => {
+      const mine = state.summary.filter((r) => pulseNorm(r.metric) === pulseNorm(metric));
+      if (!mine.length) return;
+      const pick = mine.find((r) => /^Yesterday/i.test(String(r.timeframe || "")))
+        || mine.find((r) => String(r.timeframe || "").trim() === "Last 2bd")
+        || mine[0];
+      out.push(pick);
+    });
+    return out;
+  }
+  function pulseDelinquencyRows(division) {
+    return state.delinquency.filter((r) => {
+      const f = String(r.factory || "").trim();
+      if (f !== "SOLEFORGE" && f !== "SOLEMATE") return false;
+      if (pulseDivision(r.station_group, r.status) !== division) return false;
+      return (num(r.customer_overdue) || 0) > 0 || (num(r["Step overdue"]) || 0) > 0;
+    }).sort((a, b) => String(a.factory).localeCompare(String(b.factory)) || (a._row || 0) - (b._row || 0));
+  }
+  // Key-account orders at day 4+ from the company TAT tabs, placed in the
+  // division that holds them right now.
+  function pulseKeyAccountOrders() {
+    const wbIndex = workbenchIndex();
+    const out = [];
+    PULSE_KEY_ACCOUNTS.forEach(([company, key]) => {
+      const rows = state[key] || [];
+      const cols = state[key + "Cols"] || [];
+      if (!rows.length || !cols.length) return;
+      const dayCol = tatDayColumn(cols, rows);
+      if (!dayCol) return;
+      rows.forEach((r) => {
+        const days = tatDayValue(r[dayCol]);
+        if (days == null || days < PULSE_KEY_DAYS) return;
+        const station = holdField(r, /^station$/i) || holdField(r, /^(sub_status|current_status|status)$/i);
+        const group = holdField(r, /^station_group$/i);
+        const division = pulseDivision(group, station);
+        const po = rowPo(r);
+        out.push({
+          company, days, division, station, po,
+          factory: holdField(r, /^factory$/i),
+          patient: holdField(r, /^patient(_name)?$/i),
+          rushed: isTrue(holdField(r, /^is_rushed$/i)),
+          onHold: isTrue(holdField(r, /^is_on_hold$/i)) || (po ? orderOnExternalHold(r, po) : false),
+          workbench: po ? holdWorkbench(r, po, wbIndex) : "",
+          row: r,
+        });
+      });
+    });
+    return out.sort((a, b) => b.days - a.days || a.company.localeCompare(b.company));
+  }
+  function pulseHoldRows() {
+    const dayCol = state.holdCols.find((c) => /^days on hold$/i.test(c)) || state.holdCols.find((c) => /days.*hold/i.test(c));
+    if (!dayCol) return { rows: [], dayCol: "" };
+    const rows = state.holds.filter((r) => (num(r[dayCol]) || 0) >= PULSE_HOLD_DAYS)
+      .sort((a, b) => (num(b[dayCol]) || 0) - (num(a[dayCol]) || 0));
+    return { rows, dayCol };
+  }
+  function pulseWorkbenchLink(po, wb) {
+    if (!po) return "";
+    return wb ? `<a class="po-link" href="${CFG.WORKBENCH_BASE}/${encodeURIComponent(wb)}" target="_blank" rel="noopener" title="Open the workbench for ${esc(po)}">${esc(po)}</a>` : `<b>${esc(po)}</b>`;
+  }
+  function pulseSection(title, sub, badges) {
+    const sec = el(`<section class="pulse-section"></section>`);
+    sec.appendChild(el(`<div class="pulse-head"><div><h3>${esc(title)}</h3>${sub ? `<div class="muted small">${sub}</div>` : ""}</div><div class="pulse-badges">${badges || ""}</div></div>`));
+    return sec;
+  }
+  function pulseBadge(label, n, tone) {
+    const cls = n > 0 ? (tone || "bad") : "ok";
+    return `<span class="pulse-badge ${cls}"><b>${n}</b> ${esc(label)}</span>`;
+  }
+
+  function renderPulse() {
+    const host = $("page-pulse"); if (!host) return;
+    host.innerHTML = "";
+    if (!state.summary.length && !state.delinquency.length) {
+      host.appendChild(el(`<div class="empty">No Ops Summary or Delinquency by Station tab in this Sheet.</div>`));
+      return;
+    }
+    host.appendChild(el(`<div class="page-head"><h2>The 15-Minute Pulse</h2><span class="legend">One list for the standup. SOLEFORGE and SOLEMATE only. Click a number to open the orders or tickets behind it. Click a Notes cell to add a note; it is saved on the same Ops Summary, Delinquency by Station or On Hold External row, so the other tabs show it too.</span></div>`));
+
+    // 1. Scorecard
+    const tfs = pulseScoreTimeframes();
+    if (!tfs.includes(state.pulseTf)) state.pulseTf = tfs.includes("Last 2d") ? "Last 2d" : (tfs[0] || "");
+    const scoreRows = state.pulseTf ? pulseScoreRows(state.pulseTf) : [];
+    const chips = tfs.map((t) => `<button type="button" class="chip pulse-chip${t === state.pulseTf ? " active" : ""}" data-tf="${esc(t)}">${esc(t)}</button>`).join("");
+    const score = pulseSection("Scorecard", "Compliance, TAT P99 and quality from Ops Summary.", chips);
+    score.querySelectorAll(".pulse-chip").forEach((b) => { b.onclick = () => { state.pulseTf = b.dataset.tf; renderPulse(); }; });
+    if (!scoreRows.length) score.appendChild(el(`<div class="empty">None of the scorecard metrics are on this night's Ops Summary.</div>`));
+    else {
+      const cols = state.summaryCols.filter((c) => !isNoteHeader(c));
+      const wrap = el(`<div class="grid-wrap"></div>`);
+      const table = el(`<table class="grid pulse-grid"><thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join("")}<th>Notes</th></tr></thead><tbody></tbody></table>`);
+      const tb = table.querySelector("tbody");
+      let lastMetric = null;
+      scoreRows.forEach((r) => {
+        const tr = summaryRowTr(r, cols);
+        if (lastMetric !== null && r.metric !== lastMetric) tr.classList.add("factory-start");
+        lastMetric = r.metric;
+        tb.appendChild(tr);
+      });
+      wrap.appendChild(table); score.appendChild(wrap);
+    }
+    host.appendChild(score);
+
+    // 2. Divisions
+    const keyOrders = pulseKeyAccountOrders();
+    const delCols = ["factory", "status", "customer_overdue", "Step overdue"];
+    const delLabels = { factory: "Facility", status: "Station", customer_overdue: "Customer overdue", "Step overdue": "Step overdue" };
+    PULSE_DIVISIONS.forEach((division) => {
+      const rows = state.delinquency.length ? pulseDelinquencyRows(division) : [];
+      const mine = keyOrders.filter((o) => o.division === division);
+      const tot = (f, c) => rows.filter((r) => String(r.factory).trim() === f).reduce((s, r) => s + (num(r[c]) || 0), 0);
+      const badges = ["SOLEFORGE", "SOLEMATE"].map((f) =>
+        `<span class="pulse-fac"><span class="pulse-fac-name">${f}</span>${pulseBadge("customer overdue", tot(f, "customer_overdue"), "co")}${pulseBadge("step overdue", tot(f, "Step overdue"))}</span>`
+      ).join("") + pulseBadge(`key-account order${mine.length === 1 ? "" : "s"} at day ${PULSE_KEY_DAYS}+`, mine.length, "key");
+      const sec = pulseSection(division, division === "Printing" ? "Includes Post-print QA." : "", badges);
+
+      if (!rows.length) sec.appendChild(el(`<div class="pulse-clear">No customer-overdue or step-overdue orders in ${esc(division)} right now.</div>`));
+      else {
+        const legend = state.hasDetail ? "" : `<div class="muted small">This Sheet has no Delinquency Detail tab, so numbers cannot be opened.</div>`;
+        if (legend) sec.appendChild(el(legend));
+        const wrap = el(`<div class="grid-wrap"></div>`);
+        const table = el(`<table class="grid pulse-grid"><thead><tr>${delCols.map((c) => `<th>${esc(delLabels[c] || c)}</th>`).join("")}<th>Notes</th></tr></thead><tbody></tbody></table>`);
+        const tb = table.querySelector("tbody");
+        let lastFactory = null;
+        rows.forEach((r) => {
+          const tr = document.createElement("tr");
+          if (lastFactory !== null && r.factory !== lastFactory) tr.classList.add("factory-start");
+          lastFactory = r.factory;
+          delCols.forEach((c) => {
+            const td = document.createElement("td"); const v = r[c]; const n = num(v);
+            if (WIP_FILTERS[c] && n !== null) {
+              td.className = "num"; td.textContent = n;
+              if (n === 0) td.classList.add("zero");
+              else if (state.hasDetail) {
+                td.classList.add("clickable"); td.title = `Show the ${n} PO(s) behind ${COL_LABELS[c] || c}`;
+                const noted = poNotesInCell(r, c).length;
+                if (noted) td.appendChild(el(`<span class="badge" title="${noted} note(s)">${noted}</span>`));
+                td.onclick = () => openDrawer(r, c);
+              }
+            } else { td.textContent = v == null ? "" : v; }
+            tr.appendChild(td);
+          });
+          const noteTd = document.createElement("td"); noteTd.className = "notecell";
+          const placeholder = `Note for ${r.factory} · ${r.status}`;
+          const paint = () => { fillNotes(noteTd, notesForStation(r), paint, placeholder); noteTd.classList.toggle("empty", !notesForStation(r).length); };
+          paint();
+          noteTd.onclick = (e) => {
+            if (e.target.closest(".note-editor, .linklike, .note-entry")) return;
+            showNoteEditor(noteTd, "", placeholder, paint, async (text) => {
+              await addRowNote(findTab("Delinquency by Station"), state.delinquencyCols, r, text);
+              toast("Note saved"); paint();
+            }, false);
+          };
+          tr.appendChild(noteTd);
+          tb.appendChild(tr);
+        });
+        wrap.appendChild(table); sec.appendChild(wrap);
+      }
+
+      sec.appendChild(el(`<div class="pulse-sub">Key accounts at day ${PULSE_KEY_DAYS}+ <span class="muted small">Hanger, Kempf, Formotion, Elizur, Horizon, Upperline, Curalta · from their TAT tabs · click a PO to open its workbench</span></div>`));
+      if (!mine.length) sec.appendChild(el(`<div class="pulse-clear">No key-account orders at day ${PULSE_KEY_DAYS}+ in ${esc(division)}.</div>`));
+      else {
+        const wrap = el(`<div class="grid-wrap"></div>`);
+        const table = el(`<table class="grid pulse-grid pulse-key"><thead><tr><th>Company</th><th>PO</th><th>Facility</th><th>Station</th><th>Day</th><th>Patient</th></tr></thead><tbody></tbody></table>`);
+        const tb = table.querySelector("tbody");
+        mine.forEach((o) => {
+          const tr = document.createElement("tr");
+          const tone = tatTone(o.days); if (tone) tr.classList.add(tone);
+          const flags = (o.rushed ? ` <span class="pill rework">rush</span>` : "") + (o.onHold ? ` <span class="hold-tag">External hold</span>` : "");
+          tr.innerHTML = `<td><b>${esc(o.company)}</b></td><td>${pulseWorkbenchLink(o.po, o.workbench)}${flags}</td><td>${esc(o.factory)}</td><td>${esc(o.station ? stationLabel(o.station) : "")}</td><td class="num">${o.days}</td><td>${esc(o.patient)}</td>`;
+          tb.appendChild(tr);
+        });
+        wrap.appendChild(table); sec.appendChild(wrap);
+      }
+      host.appendChild(sec);
+    });
+
+    // 3. Customer Support
+    const csRows = pulseCsRows();
+    const cs = pulseSection("Customer Support", "Pylon rows from Ops Summary. Volume and time rows are the Yesterday cohort; click a count to see the tickets.", "");
+    if (!csRows.length) cs.appendChild(el(`<div class="empty">No Pylon rows on this night's Ops Summary.</div>`));
+    else {
+      const cols = state.summaryCols.filter((c) => !isNoteHeader(c));
+      const wrap = el(`<div class="grid-wrap"></div>`);
+      const table = el(`<table class="grid pulse-grid"><thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join("")}<th>Notes</th></tr></thead><tbody></tbody></table>`);
+      const tb = table.querySelector("tbody");
+      csRows.forEach((r) => tb.appendChild(summaryRowTr(r, cols)));
+      wrap.appendChild(table); cs.appendChild(wrap);
+    }
+    host.appendChild(cs);
+
+    // 4. On Hold External, day 1+
+    const holds = pulseHoldRows();
+    const manual = holds.rows.filter(isManualHold).length;
+    const hold = pulseSection(`On Hold External · Day ${PULSE_HOLD_DAYS}+`,
+      state.holdCols.length ? `Orders on an external hold for ${PULSE_HOLD_DAYS} day${PULSE_HOLD_DAYS === 1 ? "" : "s"} or more. ${manual} manual · ${holds.rows.length - manual} auth flip. Longest hold first. Click a PO to open its workbench.` : "",
+      state.holdCols.length ? pulseBadge("on hold", holds.rows.length, "hold") : "");
+    if (!state.holdCols.length) hold.appendChild(el(`<div class="empty">No On Hold External Detail tab in this Sheet.</div>`));
+    else if (!holds.rows.length) hold.appendChild(el(`<div class="pulse-clear">No orders on external hold for ${PULSE_HOLD_DAYS}+ day.</div>`));
+    else {
+      const wbIndex = workbenchIndex();
+      const want = ["Factory", "PO Number", "Company", "Held From", "Hold Kind", "Hold Reason", "Hold Placed On", holds.dayCol, "Clinician"];
+      const cols = want.filter((c) => state.holdCols.includes(c));
+      const wrap = el(`<div class="grid-wrap"></div>`);
+      const table = el(`<table class="grid pulse-grid"><thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join("")}<th>Notes</th></tr></thead><tbody></tbody></table>`);
+      const tb = table.querySelector("tbody");
+      holds.rows.forEach((r) => {
+        const tr = document.createElement("tr");
+        if (isManualHold(r)) tr.classList.add("pulse-manual");
+        cols.forEach((c) => {
+          const td = document.createElement("td"); const text = r[c] == null ? "" : String(r[c]);
+          if (isPoCol(c)) td.innerHTML = pulseWorkbenchLink(text, holdWorkbench(r, text, wbIndex));
+          else { td.textContent = text; if (c === holds.dayCol) td.className = "num"; if (c === "Hold Reason") td.className = "text"; }
+          tr.appendChild(td);
+        });
+        const noteTd = document.createElement("td"); noteTd.className = "notecell";
+        const placeholder = `Note for ${rowPo(r)}`;
+        const paint = () => { fillNotes(noteTd, notesForHold(r), paint, placeholder); noteTd.classList.toggle("empty", !notesForHold(r).length); };
+        paint();
+        noteTd.onclick = (e) => {
+          if (e.target.closest(".note-editor, .linklike, .note-entry")) return;
+          showNoteEditor(noteTd, "", placeholder, paint, async (text) => {
+            await addRowNote(findTab("On Hold External Detail"), state.holdCols, r, text);
+            toast("Note saved"); paint();
+          }, false);
+        };
+        tr.appendChild(noteTd);
+        tb.appendChild(tr);
+      });
+      wrap.appendChild(table); hold.appendChild(wrap);
+    }
+    host.appendChild(hold);
   }
 
   // ───────────────────────── page 2: Delinquency by Station ─────────────────────────
@@ -1043,6 +1359,7 @@
       tb.appendChild(tr);
     });
     wrap.appendChild(table); host.appendChild(wrap);
+    if (state.page === "pulse") renderPulse();
   }
 
   // ───────────────────────── drawer (PO list) ─────────────────────────
@@ -4931,6 +5248,8 @@
     else if (p.indexOf("wbr-") === 0) state.wbrPage = p;
     else state.insolesPage = p;
     document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b.dataset.page === p));
+    $("page-pulse").hidden = p !== "pulse";
+    if (p === "pulse") renderPulse();
     $("page-summary").hidden = p !== "summary";
     $("page-delinquency").hidden = p !== "delinquency";
     $("page-ots").hidden = p !== "ots";

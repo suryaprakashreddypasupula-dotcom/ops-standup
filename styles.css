@@ -686,6 +686,33 @@ table.grid th { box-shadow: 0 1px 0 var(--border); }
 #page-hanger tr.tat-5 td, #page-union tr.tat-5 td, #page-formotion tr.tat-5 td, #page-elizur tr.tat-5 td, #page-horizon tr.tat-5 td, #page-upperline tr.tat-5 td, #page-curalta tr.tat-5 td, #page-others tr.tat-5 td, .tat-key .tat-5 { background: #ffb74d; }
 #page-hanger tr.tat-over td, #page-union tr.tat-over td, #page-formotion tr.tat-over td, #page-elizur tr.tat-over td, #page-horizon tr.tat-over td, #page-upperline tr.tat-over td, #page-curalta tr.tat-over td, #page-others tr.tat-over td, .tat-key .tat-over { background: #ef9a9a; }
 
+/* The 15-Minute Pulse: one list, divided by section. */
+.pulse-section { margin: 0 0 22px; }
+.pulse-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0 0 8px; }
+.pulse-head h3 { margin: 0; font-size: 16px; font-weight: 800; letter-spacing: -.02em; color: #0f172a; }
+.pulse-badges { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pulse-fac { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px 3px 10px; border: 1px solid var(--border); border-radius: 999px; background: #fff; }
+.pulse-fac-name { font-size: 11px; font-weight: 800; letter-spacing: .05em; color: var(--accent); }
+.pulse-badge { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; padding: 1px 8px; border-radius: 999px; background: #eef1f6; color: var(--muted); white-space: nowrap; }
+.pulse-badge b { font-size: 13px; font-variant-numeric: tabular-nums; }
+.pulse-badge.ok { background: var(--ok-bg); color: #1b7f4a; }
+.pulse-badge.bad { background: #fde8e8; color: var(--danger); }
+.pulse-badge.co { background: #fff1e0; color: #9a3412; }
+.pulse-badge.key { background: #ede9fe; color: #5b21b6; }
+.pulse-badge.hold { background: #e8eef8; color: #1e3a5f; }
+.pulse-clear { padding: 10px 12px; margin: 0 0 8px; border: 1px dashed var(--border); border-radius: 10px; color: #1b7f4a; background: #fff; font-size: 13px; }
+.pulse-sub { margin: 10px 0 6px; font-weight: 700; font-size: 13px; }
+.pulse-sub .muted { font-weight: 400; margin-left: 6px; }
+.pulse-chip.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+#page-pulse table.grid.pulse-grid { min-width: 0; }
+#page-pulse a.po-link { color: var(--link); font-weight: 600; text-decoration: none; }
+#page-pulse a.po-link:hover { text-decoration: underline; }
+#page-pulse tr.pulse-manual td:first-child { box-shadow: inset 3px 0 0 #1e3a5f; }
+#page-pulse tr.tat-3 td { background: #fff8dc; }
+#page-pulse tr.tat-4 td { background: #ffe566; }
+#page-pulse tr.tat-5 td { background: #ffb74d; }
+#page-pulse tr.tat-over td { background: #ef9a9a; }
+
 /* OTS Report / TAT Report only. Sheet columns with sort + filter per heading. */
 #page-ots table.grid, #page-tat table.grid { min-width: 0; width: max-content; }
 #page-ots a.po-link, #page-tat a.po-link { color: var(--link); font-weight: 600; text-decoration: none; }
