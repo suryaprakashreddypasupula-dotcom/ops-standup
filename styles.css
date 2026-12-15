@@ -707,7 +707,7 @@ table.grid th { box-shadow: 0 1px 0 var(--border); }
 #page-pulse table.grid.pulse-grid { min-width: 0; }
 #page-pulse a.po-link { color: var(--link); font-weight: 600; text-decoration: none; }
 #page-pulse a.po-link:hover { text-decoration: underline; }
-#page-pulse tr.pulse-manual td:first-child { box-shadow: inset 3px 0 0 #1e3a5f; }
+#page-pulse tr.pulse-aged td { background: #fde8e8; }
 #page-pulse tr.tat-3 td { background: #fff8dc; }
 #page-pulse tr.tat-4 td { background: #ffe566; }
 #page-pulse tr.tat-5 td { background: #ffb74d; }

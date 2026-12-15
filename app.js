@@ -997,10 +997,12 @@
 
   // ───────────────────────── The 15-Minute Pulse ─────────────────────────
   // One list for the standup, read top to bottom: the scorecard, then each
-  // division's SLA misses and key-account orders at day 4+, then Customer
-  // Support, then On Hold External at day 1+. Every number and note is the
-  // same row the Ops Summary / Delinquency / On Hold tabs show, so a note
-  // written here shows there and the reverse.
+  // division (its SLA misses, its manual external holds, its key-account
+  // orders at day 4+), then Customer Support. A manual external hold shows
+  // on day 1 and again once it reaches 10 days, inside the division that
+  // Held From maps to. Post-print QA belongs to Printing. Every number and
+  // note is the same row the other tabs show, so a note written here shows
+  // there and the reverse.
   const PULSE_SCORE_METRICS = [
     "Design Compliance %", "Printing Compliance %", "Production Compliance %", "Shipping Compliance %",
     "Overall TAT P99 (BD)", "Customer Reject (Remake) %", "Overall Reject Rate",
@@ -1023,7 +1025,8 @@
     ["Horizon", "horizon"], ["Upperline", "upperline"], ["Curalta", "curalta"],
   ];
   const PULSE_KEY_DAYS = 4;
-  const PULSE_HOLD_DAYS = 1;
+  const PULSE_HOLD_DAY = 1;
+  const PULSE_HOLD_AGED = 10;
   const PULSE_TF_ORDER = ["Last 2d", "Last 2bd", "Last 7d", "Last 14d", "Last 30d", "All Time"];
 
   function pulseNorm(s) { return String(s || "").replace(/\u2014/g, "-").replace(/\s+/g, " ").trim().toLowerCase(); }
@@ -1036,12 +1039,13 @@
   function pulseDivision(group, status) {
     const st = String(status || "").trim().toUpperCase().replace(/[\s-]+/g, "_");
     const g = String(group || "").trim();
-    if (st === "POST_PRINT_QA" || /^POST_PRINT_QA/.test(st)) return "Printing";
+    // Post-print QA is a Production status on the Sheet. The printing team owns it.
+    if (/POST_PRINT/.test(st)) return "Printing";
     if (PULSE_DIVISIONS.includes(g)) return g;
-    if (/^(PRINTING|NEEDS_MANUFACTURING|NEEDS_GRINDING)/.test(st)) return "Printing";
-    if (/^(NEEDS_GLUING|NEEDS_FINISHING|NEEDS_QUALITY_CONTROL|NEEDS_ADDON|NEEDS_MATCHING)/.test(st)) return "Production";
-    if (/^(NEEDS_SHIPPING|AWAITING_SHIPMENT)/.test(st) || /shipping/i.test(status || "")) return "Shipping";
-    if (/^DRAFT/.test(st) || /design|validation/i.test(status || "")) return "Design";
+    if (/PRINTING|GRINDING|MANUFACTURING/.test(st)) return "Printing";
+    if (/GLUING|FINISHING|QUALITY_CONTROL|ADDON|MATCHING/.test(st)) return "Production";
+    if (/SHIPPING|AWAITING_SHIPMENT/.test(st)) return "Shipping";
+    if (/DRAFT|DESIGN|VALIDATION/.test(st)) return "Design";
     return "";
   }
   function pulseScoreTimeframes() {
@@ -1116,11 +1120,17 @@
     });
     return out.sort((a, b) => b.days - a.days || a.company.localeCompare(b.company));
   }
+  // Manual holds only: the ones placed today (exactly 1 day) and the ones
+  // that have reached 10 days. Auth flips stay on the On Hold tab.
   function pulseHoldRows() {
     const dayCol = state.holdCols.find((c) => /^days on hold$/i.test(c)) || state.holdCols.find((c) => /days.*hold/i.test(c));
     if (!dayCol) return { rows: [], dayCol: "" };
-    const rows = state.holds.filter((r) => (num(r[dayCol]) || 0) >= PULSE_HOLD_DAYS)
-      .sort((a, b) => (num(b[dayCol]) || 0) - (num(a[dayCol]) || 0));
+    const rows = state.holds.filter((r) => {
+      if (!isManualHold(r)) return false;
+      const d = num(r[dayCol]);
+      return d === PULSE_HOLD_DAY || (d != null && d >= PULSE_HOLD_AGED);
+    }).sort((a, b) => (num(a[dayCol]) || 0) - (num(b[dayCol]) || 0));
+    rows.forEach((r) => { r._pulseDivision = pulseDivision("", holdField(r, /^held from$/i)); });
     return { rows, dayCol };
   }
   function pulseWorkbenchLink(po, wb) {
@@ -1135,6 +1145,39 @@
   function pulseBadge(label, n, tone) {
     const cls = n > 0 ? (tone || "bad") : "ok";
     return `<span class="pulse-badge ${cls}"><b>${n}</b> ${esc(label)}</span>`;
+  }
+  function pulseAppendHolds(host, rows, dayCol) {
+    const wbIndex = workbenchIndex();
+    const want = ["Factory", "PO Number", "Company", "Held From", "Hold Kind", "Hold Reason", "Hold Placed On", dayCol, "Clinician"];
+    const cols = want.filter((c) => state.holdCols.includes(c));
+    const wrap = el(`<div class="grid-wrap"></div>`);
+    const table = el(`<table class="grid pulse-grid"><thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join("")}<th>Notes</th></tr></thead><tbody></tbody></table>`);
+    const tb = table.querySelector("tbody");
+    rows.forEach((r) => {
+      const tr = document.createElement("tr");
+      const days = num(r[dayCol]);
+      if (days != null && days >= PULSE_HOLD_AGED) tr.classList.add("pulse-aged");
+      cols.forEach((c) => {
+        const td = document.createElement("td"); const text = r[c] == null ? "" : String(r[c]);
+        if (isPoCol(c)) td.innerHTML = pulseWorkbenchLink(text, holdWorkbench(r, text, wbIndex));
+        else { td.textContent = text; if (c === dayCol) td.className = "num"; if (c === "Hold Reason") td.className = "text"; }
+        tr.appendChild(td);
+      });
+      const noteTd = document.createElement("td"); noteTd.className = "notecell";
+      const placeholder = `Note for ${rowPo(r)}`;
+      const paint = () => { fillNotes(noteTd, notesForHold(r), paint, placeholder); noteTd.classList.toggle("empty", !notesForHold(r).length); };
+      paint();
+      noteTd.onclick = (e) => {
+        if (e.target.closest(".note-editor, .linklike, .note-entry")) return;
+        showNoteEditor(noteTd, "", placeholder, paint, async (text) => {
+          await addRowNote(findTab("On Hold External Detail"), state.holdCols, r, text);
+          toast("Note saved"); paint();
+        }, false);
+      };
+      tr.appendChild(noteTd);
+      tb.appendChild(tr);
+    });
+    wrap.appendChild(table); host.appendChild(wrap);
   }
 
   function renderPulse() {
@@ -1172,15 +1215,18 @@
 
     // 2. Divisions
     const keyOrders = pulseKeyAccountOrders();
+    const holds = pulseHoldRows();
     const delCols = ["factory", "status", "customer_overdue", "Step overdue"];
     const delLabels = { factory: "Facility", status: "Station", customer_overdue: "Customer overdue", "Step overdue": "Step overdue" };
     PULSE_DIVISIONS.forEach((division) => {
       const rows = state.delinquency.length ? pulseDelinquencyRows(division) : [];
       const mine = keyOrders.filter((o) => o.division === division);
+      const divHolds = holds.rows.filter((r) => r._pulseDivision === division);
       const tot = (f, c) => rows.filter((r) => String(r.factory).trim() === f).reduce((s, r) => s + (num(r[c]) || 0), 0);
       const badges = ["SOLEFORGE", "SOLEMATE"].map((f) =>
         `<span class="pulse-fac"><span class="pulse-fac-name">${f}</span>${pulseBadge("customer overdue", tot(f, "customer_overdue"), "co")}${pulseBadge("step overdue", tot(f, "Step overdue"))}</span>`
-      ).join("") + pulseBadge(`key-account order${mine.length === 1 ? "" : "s"} at day ${PULSE_KEY_DAYS}+`, mine.length, "key");
+      ).join("") + pulseBadge(`key-account order${mine.length === 1 ? "" : "s"} at day ${PULSE_KEY_DAYS}+`, mine.length, "key")
+        + pulseBadge(`manual hold${divHolds.length === 1 ? "" : "s"}`, divHolds.length, "hold");
       const sec = pulseSection(division, division === "Printing" ? "Includes Post-print QA." : "", badges);
 
       if (!rows.length) sec.appendChild(el(`<div class="pulse-clear">No customer-overdue or step-overdue orders in ${esc(division)} right now.</div>`));
@@ -1241,8 +1287,19 @@
         });
         wrap.appendChild(table); sec.appendChild(wrap);
       }
+
+      sec.appendChild(el(`<div class="pulse-sub">On Hold External · manual <span class="muted small">Day ${PULSE_HOLD_DAY} only, plus any manual hold at ${PULSE_HOLD_AGED} days or more · filed here by the station it was held from · Post-print QA stays in Printing</span></div>`));
+      if (!state.holdCols.length) sec.appendChild(el(`<div class="pulse-clear">No On Hold External Detail tab in this Sheet.</div>`));
+      else if (!divHolds.length) sec.appendChild(el(`<div class="pulse-clear">No manual holds on day ${PULSE_HOLD_DAY} or at ${PULSE_HOLD_AGED}+ days in ${esc(division)}.</div>`));
+      else pulseAppendHolds(sec, divHolds, holds.dayCol);
       host.appendChild(sec);
     });
+    const loose = holds.rows.filter((r) => !r._pulseDivision);
+    if (loose.length) {
+      const box = pulseSection("On Hold External · station not matched", "Held From on these rows does not map to Design, Printing, Production or Shipping.", pulseBadge("manual hold" + (loose.length === 1 ? "" : "s"), loose.length, "hold"));
+      pulseAppendHolds(box, loose, holds.dayCol);
+      host.appendChild(box);
+    }
 
     // 3. Customer Support
     const csRows = pulseCsRows();
@@ -1257,48 +1314,6 @@
       wrap.appendChild(table); cs.appendChild(wrap);
     }
     host.appendChild(cs);
-
-    // 4. On Hold External, day 1+
-    const holds = pulseHoldRows();
-    const manual = holds.rows.filter(isManualHold).length;
-    const hold = pulseSection(`On Hold External · Day ${PULSE_HOLD_DAYS}+`,
-      state.holdCols.length ? `Orders on an external hold for ${PULSE_HOLD_DAYS} day${PULSE_HOLD_DAYS === 1 ? "" : "s"} or more. ${manual} manual · ${holds.rows.length - manual} auth flip. Longest hold first. Click a PO to open its workbench.` : "",
-      state.holdCols.length ? pulseBadge("on hold", holds.rows.length, "hold") : "");
-    if (!state.holdCols.length) hold.appendChild(el(`<div class="empty">No On Hold External Detail tab in this Sheet.</div>`));
-    else if (!holds.rows.length) hold.appendChild(el(`<div class="pulse-clear">No orders on external hold for ${PULSE_HOLD_DAYS}+ day.</div>`));
-    else {
-      const wbIndex = workbenchIndex();
-      const want = ["Factory", "PO Number", "Company", "Held From", "Hold Kind", "Hold Reason", "Hold Placed On", holds.dayCol, "Clinician"];
-      const cols = want.filter((c) => state.holdCols.includes(c));
-      const wrap = el(`<div class="grid-wrap"></div>`);
-      const table = el(`<table class="grid pulse-grid"><thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join("")}<th>Notes</th></tr></thead><tbody></tbody></table>`);
-      const tb = table.querySelector("tbody");
-      holds.rows.forEach((r) => {
-        const tr = document.createElement("tr");
-        if (isManualHold(r)) tr.classList.add("pulse-manual");
-        cols.forEach((c) => {
-          const td = document.createElement("td"); const text = r[c] == null ? "" : String(r[c]);
-          if (isPoCol(c)) td.innerHTML = pulseWorkbenchLink(text, holdWorkbench(r, text, wbIndex));
-          else { td.textContent = text; if (c === holds.dayCol) td.className = "num"; if (c === "Hold Reason") td.className = "text"; }
-          tr.appendChild(td);
-        });
-        const noteTd = document.createElement("td"); noteTd.className = "notecell";
-        const placeholder = `Note for ${rowPo(r)}`;
-        const paint = () => { fillNotes(noteTd, notesForHold(r), paint, placeholder); noteTd.classList.toggle("empty", !notesForHold(r).length); };
-        paint();
-        noteTd.onclick = (e) => {
-          if (e.target.closest(".note-editor, .linklike, .note-entry")) return;
-          showNoteEditor(noteTd, "", placeholder, paint, async (text) => {
-            await addRowNote(findTab("On Hold External Detail"), state.holdCols, r, text);
-            toast("Note saved"); paint();
-          }, false);
-        };
-        tr.appendChild(noteTd);
-        tb.appendChild(tr);
-      });
-      wrap.appendChild(table); hold.appendChild(wrap);
-    }
-    host.appendChild(hold);
   }
 
   // ───────────────────────── page 2: Delinquency by Station ─────────────────────────

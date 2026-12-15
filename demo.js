@@ -139,6 +139,12 @@
       ["SOLEFORGE", "demo-hold-only-elizur", "Demo Patient Hold Only E", "English", "Demo Clinician T", "demo.t@example.com", "555-0197", "Elizur", "NEEDS_SHIPPING", "Manual", "Scan unreadable", "9/19/2026", 4, "", "9/4/2026", "", ""],
       ["SOLEMATE", "demo-hold-only-horizon", "Demo Patient Hold Only Z", "English", "Demo Clinician U", "demo.u@example.com", "555-0198", "Horizon Prosthetics", "NEEDS_FINISHING", "Manual", "Clinic asked to pause", "9/17/2026", 6, "", "9/5/2026", "", ""],
       ["SOLEFORGE", "demo-hold-only-upperline", "Demo Patient Hold Only Y", "English", "Demo Clinician V", "demo.v@example.com", "555-0199", "Upperline Health, Inc", "NEEDS_GLUING", "Auth Flip", "", "9/16/2026", 7, "", "9/6/2026", "", ""],
+      ["SOLEMATE", "demo-hold-print-d1", "Demo Patient Print Day 1", "English", "Demo Clinician W", "demo.w@example.com", "555-0201", "Sample Clinic A", "PRINTING", "Manual", "Waiting on a file", "9/28/2026", 1, "", "9/20/2026", "Sam Patel", "sam.patel@example.com"],
+      ["SOLEFORGE", "demo-hold-qa-d1", "Demo Patient QA Day 1", "English", "Demo Clinician X", "demo.x@example.com", "555-0202", "Sample Clinic B", "POST_PRINT_QA", "Manual", "Cover check", "9/28/2026", 1, "", "9/21/2026", "Alex Rivera", "alex.rivera@example.com"],
+      ["SOLEMATE", "demo-hold-glue-d12", "Demo Patient Glue Day 12", "English", "Demo Clinician Y", "demo.y@example.com", "555-0203", "Demo Orthotics", "NEEDS_GLUING", "Manual", "Clinic has not replied", "9/10/2026", 12, "", "9/1/2026", "Jordan Lee", "jordan.lee@example.com"],
+      ["SOLEFORGE", "demo-hold-ship-d11", "Demo Patient Ship Day 11", "English", "Demo Clinician Z", "demo.z@example.com", "555-0204", "Example Foot Care", "NEEDS_SHIPPING", "Manual", "Address confirmation", "9/12/2026", 11, "", "9/2/2026", "Riley Chen", "riley.chen@example.com"],
+      ["SOLEMATE", "demo-hold-auth-d1", "Demo Patient Auth Day 1", "English", "Demo Clinician AA", "demo.aa@example.com", "555-0205", "Sample Clinic A", "PRINTING", "Auth Flip", "", "9/28/2026", 1, "", "9/20/2026", "", ""],
+      ["SOLEFORGE", "demo-hold-auth-d15", "Demo Patient Auth Day 15", "English", "Demo Clinician AB", "demo.ab@example.com", "555-0206", "Sample Clinic B", "NEEDS_FINISHING", "Auth Flip", "", "9/5/2026", 15, "", "8/20/2026", "", ""],
     ],
     [`${P} Hanger Day 3+ TAT`]: [
       ["Factory", "PO Number", "Company", "Station", "Days", "workbench_id"],
