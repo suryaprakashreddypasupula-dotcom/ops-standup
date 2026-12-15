@@ -686,32 +686,63 @@ table.grid th { box-shadow: 0 1px 0 var(--border); }
 #page-hanger tr.tat-5 td, #page-union tr.tat-5 td, #page-formotion tr.tat-5 td, #page-elizur tr.tat-5 td, #page-horizon tr.tat-5 td, #page-upperline tr.tat-5 td, #page-curalta tr.tat-5 td, #page-others tr.tat-5 td, .tat-key .tat-5 { background: #ffb74d; }
 #page-hanger tr.tat-over td, #page-union tr.tat-over td, #page-formotion tr.tat-over td, #page-elizur tr.tat-over td, #page-horizon tr.tat-over td, #page-upperline tr.tat-over td, #page-curalta tr.tat-over td, #page-others tr.tat-over td, .tat-key .tat-over { background: #ef9a9a; }
 
-/* The 15-Minute Pulse: one list, divided by section. */
-.pulse-section { margin: 0 0 22px; }
-.pulse-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0 0 8px; }
-.pulse-head h3 { margin: 0; font-size: 16px; font-weight: 800; letter-spacing: -.02em; color: #0f172a; }
-.pulse-badges { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.pulse-fac { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px 3px 10px; border: 1px solid var(--border); border-radius: 999px; background: #fff; }
-.pulse-fac-name { font-size: 11px; font-weight: 800; letter-spacing: .05em; color: var(--accent); }
-.pulse-badge { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; padding: 1px 8px; border-radius: 999px; background: #eef1f6; color: var(--muted); white-space: nowrap; }
-.pulse-badge b { font-size: 13px; font-variant-numeric: tabular-nums; }
-.pulse-badge.ok { background: var(--ok-bg); color: #1b7f4a; }
-.pulse-badge.bad { background: #fde8e8; color: var(--danger); }
-.pulse-badge.co { background: #fff1e0; color: #9a3412; }
-.pulse-badge.key { background: #ede9fe; color: #5b21b6; }
-.pulse-badge.hold { background: #e8eef8; color: #1e3a5f; }
-.pulse-clear { padding: 10px 12px; margin: 0 0 8px; border: 1px dashed var(--border); border-radius: 10px; color: #1b7f4a; background: #fff; font-size: 13px; }
-.pulse-sub { margin: 10px 0 6px; font-weight: 700; font-size: 13px; }
-.pulse-sub .muted { font-weight: 400; margin-left: 6px; }
-.pulse-chip.active { background: var(--accent); color: #fff; border-color: var(--accent); }
-#page-pulse table.grid.pulse-grid { min-width: 0; }
-#page-pulse a.po-link { color: var(--link); font-weight: 600; text-decoration: none; }
+/* The 15-Minute Pulse. One quiet column: the number, the action, the why. */
+#page-pulse {
+  background: #f5f5f7;
+  margin: -16px -20px -40px;
+  padding: 36px 24px 72px;
+  min-height: calc(100vh - var(--chrome));
+  color: #1d1d1f;
+}
+.pulse-wrap { max-width: 820px; margin: 0 auto; }
+.pulse-top h2 { margin: 0; font-size: 32px; font-weight: 700; letter-spacing: -.035em; }
+.pulse-top p { margin: 8px 0 0; max-width: 62ch; color: #6e6e73; font-size: 14px; line-height: 1.45; }
+.pulse-switch { display: inline-flex; gap: 2px; margin-top: 16px; padding: 2px; background: #e8e8ed; border-radius: 10px; }
+.pulse-switch button {
+  font: inherit; font-size: 13px; font-weight: 500; color: #1d1d1f;
+  background: transparent; border: 0; border-radius: 8px; padding: 6px 12px; cursor: pointer;
+}
+.pulse-switch button.active { background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
+.pulse-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 22px; }
+.pulse-card { background: #fff; border-radius: 18px; padding: 14px 4px 6px; }
+.pulse-card h4 { margin: 0; padding: 0 14px; font-size: 13px; font-weight: 600; color: #6e6e73; }
+.pulse-card-sub { padding: 2px 14px 6px; font-size: 12px; color: #86868b; }
+.pulse-section { margin-top: 32px; }
+.pulse-section h3 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -.025em; }
+.pulse-kicker { margin-top: 4px; color: #6e6e73; font-size: 13px; line-height: 1.4; }
+.pulse-label { margin: 14px 2px 6px; font-size: 12px; font-weight: 600; letter-spacing: .01em; color: #6e6e73; }
+.pulse-empty { margin: 10px 2px 0; color: #6e6e73; font-size: 14px; }
+.pulse-group { background: #fff; border-radius: 16px; overflow: hidden; }
+.pulse-line { padding: 12px 16px; border-top: 1px solid #f2f2f4; }
+.pulse-group > .pulse-line:first-child, .pulse-card > .pulse-line:first-of-type { border-top: 0; }
+.pulse-line-main { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.pulse-line-name { min-width: 0; font-size: 15px; font-weight: 600; letter-spacing: -.015em; }
+.pulse-line-name span { display: block; margin-top: 2px; font-size: 13px; font-weight: 400; color: #6e6e73; line-height: 1.35; }
+.pulse-line-value {
+  font: inherit; font-size: 20px; font-weight: 600; letter-spacing: -.03em;
+  color: #1d1d1f; background: none; border: 0; padding: 0; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.pulse-line-value.is-link { color: #0071e3; cursor: pointer; }
+.pulse-line-value.is-link:hover { text-decoration: underline; }
+.pulse-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.pulse-action {
+  font: inherit; font-size: 14px; font-weight: 600; color: #0071e3;
+  background: none; border: 0; padding: 0; cursor: pointer; white-space: nowrap;
+}
+.pulse-action:hover { text-decoration: underline; }
+.pulse-day { font-size: 15px; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pulse-note { margin-top: 6px; }
+.pulse-note .note-entry { font-size: 13px; line-height: 1.4; }
+.pulse-note .who { color: #86868b; }
+.pulse-add { font: inherit; font-size: 13px; color: #86868b; background: none; border: 0; padding: 0; cursor: pointer; }
+.pulse-add:hover { color: #0071e3; }
+.pulse-note.has-note .pulse-add { display: inline-block; margin-top: 2px; }
+#page-pulse a.po-link { color: #0071e3; font-weight: 600; text-decoration: none; }
 #page-pulse a.po-link:hover { text-decoration: underline; }
-#page-pulse tr.pulse-aged td { background: #fde8e8; }
-#page-pulse tr.tat-3 td { background: #fff8dc; }
-#page-pulse tr.tat-4 td { background: #ffe566; }
-#page-pulse tr.tat-5 td { background: #ffb74d; }
-#page-pulse tr.tat-over td { background: #ef9a9a; }
+@media (max-width: 800px) {
+  .pulse-cards { grid-template-columns: 1fr; }
+  .pulse-top h2 { font-size: 26px; }
+}
 
 /* OTS Report / TAT Report only. Sheet columns with sort + filter per heading. */
 #page-ots table.grid, #page-tat table.grid { min-width: 0; width: max-content; }
