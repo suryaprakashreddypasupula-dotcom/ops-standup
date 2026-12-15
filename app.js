@@ -996,12 +996,11 @@
   }
 
   // ───────────────────────── The 15-Minute Pulse ─────────────────────────
-  // A morning brief, not a spreadsheet. Plant numbers first, then each
-  // division with its own compliance line, only the overdue stations, and
-  // key-account orders at day 4+. Customer Support holds the Pylon lines and
-  // the manual external holds (day 1, and 10 days or more). Post-print QA
-  // stays with Printing. Every number and note is the same row the other
-  // tabs show.
+  // Same rows and columns as the nightly reports, Last 2d only, full width.
+  // Compliance sits in its division. Customer Support holds the Pylon rows
+  // and the manual external holds (day 1, and 10 days or more). Post-print QA
+  // stays with Printing. A bad number is red text. The row stays unshaded.
+  // Every number and note is the same row the other tabs show.
   const PULSE_SCORE_METRICS = [
     "Design Compliance %", "Printing Compliance %", "Production Compliance %", "Shipping Compliance %",
     "Overall TAT P99 (BD)", "Customer Reject (Remake) %", "Overall Reject Rate",
@@ -1066,17 +1065,15 @@
       pulseMetricIndex(PULSE_SCORE_METRICS, a.metric) - pulseMetricIndex(PULSE_SCORE_METRICS, b.metric)
       || fRank(a.factory) - fRank(b.factory));
   }
-  // Customer Support reads the single-day rows: Yesterday (M_D) when the
-  // night wrote one, otherwise Last 2bd, otherwise whatever the metric has.
+  // Customer Support is Last 2d, same window as the rest of the Pulse.
+  // Pylon writes that window as Last 2bd when it has no Last 2d row.
   function pulseCsRows() {
     const out = [];
     PULSE_CS_METRICS.forEach((metric) => {
       const mine = state.summary.filter((r) => pulseNorm(r.metric) === pulseNorm(metric));
-      if (!mine.length) return;
-      const pick = mine.find((r) => /^Yesterday/i.test(String(r.timeframe || "")))
-        || mine.find((r) => String(r.timeframe || "").trim() === "Last 2bd")
-        || mine[0];
-      out.push(pick);
+      const pick = mine.find((r) => String(r.timeframe || "").trim() === "Last 2d")
+        || mine.find((r) => String(r.timeframe || "").trim() === "Last 2bd");
+      if (pick) out.push(pick);
     });
     return out;
   }
@@ -1144,237 +1141,217 @@
     const rank = (f) => PULSE_FACTORIES.indexOf(String(f || "").trim());
     return rows.sort((a, b) => rank(a.factory) - rank(b.factory));
   }
-  function pulseMetricTitle(metric) {
-    const m = String(metric || "");
-    if (m === "Overall TAT P99 (BD)") return "TAT P99";
-    if (m === "Customer Reject (Remake) %") return "Customer remake";
-    if (m === "Overall Reject Rate") return "Reject rate";
-    if (/Compliance %$/.test(m)) return "Compliance";
-    return m.replace(/^Pylon\s+/, "");
+  const PULSE_TF = "Last 2d";
+  function pulseValueIsBad(r) {
+    const n = num(r.value);
+    if (n == null) return false;
+    const m = String(r.metric || "");
+    if (/Compliance %/.test(m)) return n < 95;
+    if (/Reject/.test(m)) return n > 0;
+    if (/TAT P99/.test(m)) return n > 5;
+    return false;
   }
-  function pulseShown(metric, value) {
-    const v = String(value == null ? "" : value).trim();
-    if (!v) return "—";
-    if (/%/.test(metric) && !v.includes("%")) return v + "%";
-    if (/\(BD\)/.test(metric)) return v + " BD";
-    if (/\(min\)/.test(metric)) return v + " min";
-    if (/BH hrs/.test(metric)) return v + " hrs";
-    return v;
+  function pulseSummaryTable(rows) {
+    const cols = state.summaryCols.filter((c) => !isNoteHeader(c));
+    const wrap = el(`<div class="grid-wrap"></div>`);
+    const table = el(`<table class="grid"><thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join("")}<th>Notes</th></tr></thead><tbody></tbody></table>`);
+    const tb = table.querySelector("tbody");
+    rows.forEach((r) => {
+      const tr = summaryRowTr(r, cols);
+      if (pulseValueIsBad(r)) {
+        const td = tr.querySelector("td.num");
+        if (td) td.classList.add("pulse-text-bad");
+      }
+      tb.appendChild(tr);
+    });
+    wrap.appendChild(table);
+    return wrap;
   }
-  function pulseStationName(status) {
-    const s = String(status || "").trim();
-    if (!s) return "";
-    if (STATION_LABELS[s]) return STATION_LABELS[s];
-    if (/[a-z]/.test(s)) return s;
-    return stationLabel(s);
-  }
-  function pulseDrill(r) {
-    const inboundLine = pylonInboundLine(r.metric);
-    const drillKind = pylonWaitKind(r.metric) || (inboundLine ? "inbound:" + inboundLine : "");
-    if (drillKind && state.hasPylon) return () => openPylonDrawer(r, pylonTicketsFor(r, drillKind), drillKind);
-    if (num(r.value) === 0) return null;
-    const list = ordersForMetric(r);
-    if (list.length) return () => openSummaryDrawer(r, list, "order");
-    const insoles = insolesForMetric(r);
-    if (insoles.length) return () => openSummaryDrawer(r, insoles, "insole");
-    return null;
-  }
-  function pulseNoteSlot(parent, getNotes, placeholder, save) {
-    const box = el(`<div class="pulse-note"></div>`);
-    const paint = () => {
-      const notes = getNotes();
-      fillNotes(box, notes, paint, placeholder);
-      box.classList.toggle("has-note", notes.length > 0);
-      const btn = el(`<button type="button" class="pulse-add">${notes.length ? "Add another" : "Add why"}</button>`);
-      btn.onclick = (e) => {
-        e.stopPropagation();
-        showNoteEditor(box, "", placeholder, paint, async (text) => {
-          await save(text);
-          toast("Note saved");
-          paint();
+  function pulseDelinqTable(rows) {
+    const hiddenCols = new Set(["completed_yesterday", "completed_2_days_ago", "rejected_yesterday", "rejected_2_days_ago"]);
+    const cols = state.delinquencyCols.filter((c) => !isNoteHeader(c) && !hiddenCols.has(c));
+    const wrap = el(`<div class="grid-wrap"></div>`);
+    const table = el(`<table class="grid"><thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join("")}<th>Notes</th></tr></thead><tbody></tbody></table>`);
+    const tb = table.querySelector("tbody");
+    let lastFactory = null;
+    rows.forEach((r) => {
+      const tr = document.createElement("tr");
+      if (lastFactory !== null && r.factory !== lastFactory) tr.classList.add("factory-start");
+      lastFactory = r.factory;
+      cols.forEach((c) => {
+        const td = document.createElement("td"); const v = r[c]; const n = num(v);
+        const isCount = (WIP_FILTERS[c] || EVENT_COLS.has(c)) && n !== null;
+        if (isCount) {
+          td.className = "num"; td.textContent = n;
+          if (n === 0) td.classList.add("zero");
+          else {
+            td.classList.add("pulse-text-bad");
+            if (state.hasDetail) {
+              td.classList.add("clickable");
+              td.title = `Show the ${n} PO(s) behind ${COL_LABELS[c] || c}`;
+              const noted = poNotesInCell(r, c).length;
+              if (noted) td.appendChild(el(`<span class="badge" title="${noted} note(s)">${noted}</span>`));
+              td.onclick = () => openDrawer(r, c);
+            }
+          }
+        } else { td.textContent = v == null ? "" : v; }
+        tr.appendChild(td);
+      });
+      const noteTd = document.createElement("td"); noteTd.className = "notecell";
+      const placeholder = `Note for ${r.factory} · ${r.status}`;
+      const paint = () => { fillNotes(noteTd, notesForStation(r), paint, placeholder); noteTd.classList.toggle("empty", !notesForStation(r).length); };
+      paint();
+      noteTd.onclick = (e) => {
+        if (e.target.closest(".note-editor, .linklike, .note-entry")) return;
+        showNoteEditor(noteTd, "", placeholder, paint, async (text) => {
+          await addRowNote(findTab("Delinquency by Station"), state.delinquencyCols, r, text);
+          toast("Note saved"); paint();
         }, false);
       };
-      box.appendChild(btn);
-    };
-    paint();
-    parent.appendChild(box);
-  }
-  function pulseValueEl(r) {
-    const go = pulseDrill(r);
-    const text = esc(pulseShown(r.metric, r.value));
-    if (!go) return el(`<div class="pulse-line-value">${text}</div>`);
-    const b = el(`<button type="button" class="pulse-line-value is-link">${text}</button>`);
-    b.title = "Open what is behind this number";
-    b.onclick = go;
-    return b;
-  }
-  function pulseMetricLine(r) {
-    const line = el(`<div class="pulse-line"></div>`);
-    const main = el(`<div class="pulse-line-main"></div>`);
-    main.appendChild(el(`<div class="pulse-line-name">${esc(r.factory)}</div>`));
-    main.appendChild(pulseValueEl(r));
-    line.appendChild(main);
-    pulseNoteSlot(line, () => notesForMetric(r), `Why is ${r.metric} at ${r.value}?`, (text) => addRowNote(findTab("Ops Summary"), state.summaryCols, r, text));
-    return line;
-  }
-  function pulseSupportLine(r) {
-    const line = el(`<div class="pulse-line"></div>`);
-    const main = el(`<div class="pulse-line-main"></div>`);
-    main.appendChild(el(`<div class="pulse-line-name">${esc(pulseMetricTitle(r.metric))}<span>${esc(r.timeframe || "")}</span></div>`));
-    main.appendChild(pulseValueEl(r));
-    line.appendChild(main);
-    pulseNoteSlot(line, () => notesForMetric(r), `Why is ${r.metric} at ${r.value}?`, (text) => addRowNote(findTab("Ops Summary"), state.summaryCols, r, text));
-    return line;
-  }
-  function pulseOverdueLine(r) {
-    const line = el(`<div class="pulse-line"></div>`);
-    const main = el(`<div class="pulse-line-main"></div>`);
-    main.appendChild(el(`<div class="pulse-line-name">${esc(r.factory)}<span>${esc(pulseStationName(r.status))}</span></div>`));
-    const actions = el(`<div class="pulse-actions"></div>`);
-    [["customer_overdue", "customer overdue"], ["Step overdue", "step overdue"]].forEach(([col, label]) => {
-      const n = num(r[col]) || 0;
-      if (!n) return;
-      const b = el(`<button type="button" class="pulse-action">${n} ${esc(label)}</button>`);
-      if (state.hasDetail) {
-        b.title = `Open the ${n} PO${n === 1 ? "" : "s"}`;
-        b.onclick = () => openDrawer(r, col);
-      } else b.disabled = true;
-      actions.appendChild(b);
+      tr.appendChild(noteTd);
+      tb.appendChild(tr);
     });
-    main.appendChild(actions);
-    line.appendChild(main);
-    pulseNoteSlot(line, () => notesForStation(r), `Note for ${r.factory} · ${r.status}`, (text) => addRowNote(findTab("Delinquency by Station"), state.delinquencyCols, r, text));
-    return line;
+    wrap.appendChild(table);
+    return wrap;
   }
-  function pulseKeyLine(o) {
-    const line = el(`<div class="pulse-line"></div>`);
-    const main = el(`<div class="pulse-line-main"></div>`);
-    const bits = [o.factory, o.station ? pulseStationName(o.station) : "", o.patient].filter(Boolean);
-    if (o.rushed) bits.push("Rush");
-    if (o.onHold) bits.push("On hold");
-    main.appendChild(el(`<div class="pulse-line-name">${esc(o.company)}<span>${pulseWorkbenchLink(o.po, o.workbench)}${bits.length ? " · " + esc(bits.join(" · ")) : ""}</span></div>`));
-    main.appendChild(el(`<div class="pulse-day">Day ${esc(o.days)}</div>`));
-    line.appendChild(main);
-    return line;
+  function pulseKeyTable(company, key, division) {
+    const cols = state[key + "Cols"] || [];
+    const all = state[key] || [];
+    if (!cols.length || !all.length) return null;
+    const dayCol = tatDayColumn(cols, all);
+    if (!dayCol) return null;
+    const rows = all.filter((r) => {
+      const days = tatDayValue(r[dayCol]);
+      if (days == null || days < PULSE_KEY_DAYS) return false;
+      const station = holdField(r, /^station$/i) || holdField(r, /^(sub_status|current_status|status)$/i);
+      const group = holdField(r, /^station_group$/i);
+      return pulseDivision(group, station) === division;
+    });
+    if (!rows.length) return null;
+    const wbIndex = workbenchIndex();
+    const wrap = el(`<div class="grid-wrap"></div>`);
+    const table = document.createElement("table");
+    table.className = "grid";
+    const hr = document.createElement("tr");
+    cols.forEach((c) => {
+      const th = document.createElement("th");
+      th.textContent = c;
+      hr.appendChild(th);
+    });
+    const thead = document.createElement("thead");
+    thead.appendChild(hr);
+    const tb = document.createElement("tbody");
+    rows.forEach((r) => {
+      const tr = document.createElement("tr");
+      cols.forEach((c) => {
+        const td = document.createElement("td");
+        const text = r[c] == null ? "" : String(r[c]);
+        if (c === dayCol) {
+          td.className = "num pulse-text-bad";
+          td.textContent = text;
+        } else if (text && isPoCol(c)) {
+          const wb = holdWorkbench(r, text, wbIndex);
+          if (wb) td.innerHTML = pulseWorkbenchLink(text, wb);
+          else td.textContent = text;
+          if (orderOnExternalHold(r, text)) td.appendChild(el(`<span class="hold-tag">External hold</span>`));
+        } else td.textContent = text;
+        tr.appendChild(td);
+      });
+      tb.appendChild(tr);
+    });
+    table.append(thead, tb);
+    wrap.appendChild(table);
+    return wrap;
   }
-  function pulseHoldLine(r, dayCol) {
-    const line = el(`<div class="pulse-line"></div>`);
-    const main = el(`<div class="pulse-line-main"></div>`);
-    const po = rowPo(r);
-    const wb = holdWorkbench(r, po, workbenchIndex());
-    const station = pulseStationName(holdField(r, /^held from$/i));
-    const company = holdField(r, /^company( name|_name)?$/i);
-    const reason = holdField(r, /^hold reason$/i);
-    const bits = [station, company, reason].filter(Boolean);
-    const days = num(r[dayCol]);
-    main.appendChild(el(`<div class="pulse-line-name">${pulseWorkbenchLink(po, wb) || esc(po)}<span>${esc(bits.join(" · "))}</span></div>`));
-    main.appendChild(el(`<div class="pulse-day">${days === 1 ? "Day 1" : esc(days) + " days"}</div>`));
-    line.appendChild(main);
-    pulseNoteSlot(line, () => notesForHold(r), `Note for ${po}`, (text) => addRowNote(findTab("On Hold External Detail"), state.holdCols, r, text));
-    return line;
-  }
-  function pulseGroup(rows, build) {
-    const g = el(`<div class="pulse-group"></div>`);
-    rows.forEach((r) => g.appendChild(build(r)));
-    return g;
+  function pulseHoldTable(rows, dayCol) {
+    const cols = state.holdCols.filter((c) => !isNoteHeader(c));
+    const wbIndex = workbenchIndex();
+    const wrap = el(`<div class="grid-wrap"></div>`);
+    const table = el(`<table class="grid"><thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join("")}<th>Notes</th></tr></thead><tbody></tbody></table>`);
+    const tb = table.querySelector("tbody");
+    rows.forEach((r) => {
+      const tr = document.createElement("tr");
+      cols.forEach((c) => {
+        const td = document.createElement("td");
+        const text = r[c] == null ? "" : String(r[c]);
+        if (isPoCol(c)) td.innerHTML = pulseWorkbenchLink(text, holdWorkbench(r, text, wbIndex));
+        else {
+          td.textContent = text;
+          if (c === dayCol) {
+            td.className = "num";
+            if ((num(text) || 0) >= PULSE_HOLD_AGED) td.classList.add("pulse-text-bad");
+          }
+          if (c === "Hold Reason") td.className = "text";
+        }
+        tr.appendChild(td);
+      });
+      const noteTd = document.createElement("td"); noteTd.className = "notecell";
+      const placeholder = `Note for ${rowPo(r)}`;
+      const paint = () => { fillNotes(noteTd, notesForHold(r), paint, placeholder); noteTd.classList.toggle("empty", !notesForHold(r).length); };
+      paint();
+      noteTd.onclick = (e) => {
+        if (e.target.closest(".note-editor, .linklike, .note-entry")) return;
+        showNoteEditor(noteTd, "", placeholder, paint, async (text) => {
+          await addRowNote(findTab("On Hold External Detail"), state.holdCols, r, text);
+          toast("Note saved"); paint();
+        }, false);
+      };
+      tr.appendChild(noteTd);
+      tb.appendChild(tr);
+    });
+    wrap.appendChild(table);
+    return wrap;
   }
 
   function renderPulse() {
     const host = $("page-pulse"); if (!host) return;
     host.innerHTML = "";
-    const wrap = el(`<div class="pulse-wrap"></div>`);
-    host.appendChild(wrap);
     if (!state.summary.length && !state.delinquency.length) {
-      wrap.appendChild(el(`<p class="pulse-empty">No Ops Summary or Delinquency by Station tab in this Sheet.</p>`));
+      host.appendChild(el(`<div class="empty">No Ops Summary or Delinquency by Station tab in this Sheet.</div>`));
       return;
     }
+    host.appendChild(el(`<div class="page-head"><h2>The 15-Minute Pulse</h2><span class="legend">Last 2 days. Same columns as the reports. Click a number to open the orders or tickets. A red number needs a look. The row itself stays plain. Notes save on the same Ops Summary, Delinquency, or On Hold row.</span></div>`));
 
-    const tfs = pulseScoreTimeframes();
-    if (!tfs.includes(state.pulseTf)) state.pulseTf = tfs.includes("Last 2d") ? "Last 2d" : (tfs[0] || "");
-    const tf = state.pulseTf;
-
-    const head = el(`<header class="pulse-top"></header>`);
-    head.appendChild(el(`<h2>The 15-Minute Pulse</h2>`));
-    head.appendChild(el(`<p>Blue numbers open the orders or tickets. “Add why” is the note, saved on the same row as Ops Summary, Delinquency, and On Hold External.</p>`));
-    if (tfs.length > 1) {
-      const sw = el(`<div class="pulse-switch" role="tablist"></div>`);
-      tfs.forEach((t) => {
-        const b = el(`<button type="button" class="${t === tf ? "active" : ""}">${esc(t)}</button>`);
-        b.onclick = () => { state.pulseTf = t; renderPulse(); };
-        sw.appendChild(b);
-      });
-      head.appendChild(sw);
-    }
-    wrap.appendChild(head);
-
-    const cards = el(`<div class="pulse-cards"></div>`);
-    let anyCard = false;
-    ["Overall TAT P99 (BD)", "Customer Reject (Remake) %", "Overall Reject Rate"].forEach((metric) => {
-      const rows = tf ? pulseRowsFor(metric, tf) : [];
-      if (!rows.length) return;
-      anyCard = true;
-      const card = el(`<article class="pulse-card"></article>`);
-      card.appendChild(el(`<h4>${esc(pulseMetricTitle(metric))}</h4>`));
-      card.appendChild(el(`<div class="pulse-card-sub">${esc(tf)}</div>`));
-      rows.forEach((r) => card.appendChild(pulseMetricLine(r)));
-      cards.appendChild(card);
-    });
-    if (anyCard) wrap.appendChild(cards);
+    const plant = ["Overall TAT P99 (BD)", "Customer Reject (Remake) %", "Overall Reject Rate"]
+      .flatMap((metric) => pulseRowsFor(metric, PULSE_TF));
+    if (plant.length) host.appendChild(pulseSummaryTable(plant));
 
     const keyOrders = pulseKeyAccountOrders();
     PULSE_DIVISIONS.forEach((division) => {
       const sec = el(`<section class="pulse-section"></section>`);
       sec.appendChild(el(`<h3>${esc(division)}</h3>`));
       if (division === "Printing") sec.appendChild(el(`<div class="pulse-kicker">Post-print QA is included here.</div>`));
-      const comp = tf ? pulseRowsFor(division + " Compliance %", tf) : [];
-      if (comp.length) {
-        sec.appendChild(el(`<div class="pulse-label">Compliance</div>`));
-        sec.appendChild(pulseGroup(comp, pulseMetricLine));
-      }
+      const comp = pulseRowsFor(division + " Compliance %", PULSE_TF);
+      if (comp.length) sec.appendChild(pulseSummaryTable(comp));
       const overdue = state.delinquency.length ? pulseDelinquencyRows(division) : [];
-      const mine = keyOrders.filter((o) => o.division === division);
-      if (!overdue.length && !mine.length) {
-        sec.appendChild(el(`<p class="pulse-empty">Nothing overdue, and no key-account order at day ${PULSE_KEY_DAYS} or more.</p>`));
-      } else {
-        if (overdue.length) {
-          sec.appendChild(el(`<div class="pulse-label">Act on these</div>`));
-          sec.appendChild(pulseGroup(overdue, pulseOverdueLine));
-        }
-        if (mine.length) {
-          sec.appendChild(el(`<div class="pulse-label">Key accounts · day ${PULSE_KEY_DAYS} or more</div>`));
-          sec.appendChild(el(`<div class="pulse-kicker">Hanger, Kempf, Formotion, Elizur, Horizon, Upperline, Curalta. The day is how long the order has been open.</div>`));
-          sec.appendChild(pulseGroup(mine, pulseKeyLine));
-        }
+      if (overdue.length) {
+        sec.appendChild(el(`<div class="pulse-label">Delinquency by Station</div>`));
+        sec.appendChild(pulseDelinqTable(overdue));
       }
-      wrap.appendChild(sec);
+      const mine = PULSE_KEY_ACCOUNTS
+        .map(([company, key]) => ({ company, node: pulseKeyTable(company, key, division) }))
+        .filter((x) => x.node);
+      if (!comp.length && !overdue.length && !mine.length && !keyOrders.some((o) => o.division === division)) {
+        sec.appendChild(el(`<p class="pulse-empty">Nothing overdue, and no key-account order at day ${PULSE_KEY_DAYS} or more.</p>`));
+      }
+      mine.forEach((x) => {
+        sec.appendChild(el(`<div class="pulse-label">${esc(x.company)} · day ${PULSE_KEY_DAYS} or more</div>`));
+        sec.appendChild(x.node);
+      });
+      host.appendChild(sec);
     });
 
     const cs = el(`<section class="pulse-section"></section>`);
     cs.appendChild(el(`<h3>Customer Support</h3>`));
     const csRows = pulseCsRows();
-    if (csRows.length) {
-      cs.appendChild(el(`<div class="pulse-label">Yesterday</div>`));
-      cs.appendChild(pulseGroup(csRows, pulseSupportLine));
-    } else cs.appendChild(el(`<p class="pulse-empty">No Pylon rows on this night's Ops Summary.</p>`));
-
+    if (csRows.length) cs.appendChild(pulseSummaryTable(csRows));
+    else cs.appendChild(el(`<p class="pulse-empty">No Last 2 day Pylon rows on this night's Ops Summary.</p>`));
     const holds = pulseHoldRows();
-    cs.appendChild(el(`<div class="pulse-label">On hold · manual</div>`));
-    cs.appendChild(el(`<div class="pulse-kicker">Day 1, and any manual hold at 10 days or more. The station is where it was held from.</div>`));
+    cs.appendChild(el(`<div class="pulse-label">On Hold External · manual · day 1, and 10 days or more</div>`));
     if (!state.holdCols.length) cs.appendChild(el(`<p class="pulse-empty">No On Hold External Detail tab in this Sheet.</p>`));
     else if (!holds.rows.length) cs.appendChild(el(`<p class="pulse-empty">No manual hold on day 1 or at 10 days or more.</p>`));
-    else {
-      const fresh = holds.rows.filter((r) => num(r[holds.dayCol]) === PULSE_HOLD_DAY);
-      const aged = holds.rows.filter((r) => (num(r[holds.dayCol]) || 0) >= PULSE_HOLD_AGED);
-      if (fresh.length) {
-        cs.appendChild(el(`<div class="pulse-label">Day 1 · clear or call today</div>`));
-        cs.appendChild(pulseGroup(fresh, (r) => pulseHoldLine(r, holds.dayCol)));
-      }
-      if (aged.length) {
-        cs.appendChild(el(`<div class="pulse-label">10 days or more · decide today</div>`));
-        cs.appendChild(pulseGroup(aged, (r) => pulseHoldLine(r, holds.dayCol)));
-      }
-    }
-    wrap.appendChild(cs);
+    else cs.appendChild(pulseHoldTable(holds.rows, holds.dayCol));
+    host.appendChild(cs);
   }
 
   // ───────────────────────── page 2: Delinquency by Station ─────────────────────────
