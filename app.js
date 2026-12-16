@@ -1149,14 +1149,15 @@
       pulseMetricIndex(PULSE_SCORE_METRICS, a.metric) - pulseMetricIndex(PULSE_SCORE_METRICS, b.metric)
       || fRank(a.factory) - fRank(b.factory));
   }
-  // Customer Support is Last 2d, same window as the rest of the Pulse.
-  // Pylon writes that window as Last 2bd when it has no Last 2d row.
+  // Customer Support only. The rest of the Pulse stays Last 2d.
+  // Pylon's one-day row is "Yesterday (M_D)", not Last 2bd.
+  function pulseIsYesterday(tf) {
+    return /^yesterday\b/i.test(String(tf || "").trim());
+  }
   function pulseCsRows() {
     const out = [];
     PULSE_CS_METRICS.forEach((metric) => {
-      const mine = state.summary.filter((r) => pulseNorm(r.metric) === pulseNorm(metric));
-      const pick = mine.find((r) => String(r.timeframe || "").trim() === "Last 2d")
-        || mine.find((r) => String(r.timeframe || "").trim() === "Last 2bd");
+      const pick = state.summary.find((r) => pulseNorm(r.metric) === pulseNorm(metric) && pulseIsYesterday(r.timeframe));
       if (pick) out.push(pick);
     });
     return out;
@@ -1386,12 +1387,8 @@
   }
   const PULSE_TTFR = "Pylon BH TTFR P99 — Inbound (min)";
   function pulseTtfrRows() {
-    const mine = state.summary.filter((r) => pulseNorm(r.metric) === pulseNorm(PULSE_TTFR));
-    const inWindow = mine.filter((r) => {
-      const tf = String(r.timeframe || "").trim();
-      return tf === "Last 2d" || tf === "Last 2bd";
-    });
-    const rows = inWindow.length ? inWindow : mine;
+    const mine = state.summary.filter((r) => pulseNorm(r.metric) === pulseNorm(PULSE_TTFR) && pulseIsYesterday(r.timeframe));
+    const rows = mine;
     const facilities = rows.filter((r) => {
       const f = String(r.factory || "").trim();
       return f === "SOLEFORGE" || f === "SOLEMATE";
@@ -1576,9 +1573,9 @@
 
     const cs = el(`<section class="pulse-section"></section>`);
     cs.appendChild(pulseStationHead("Customer Support"));
-    const csRows = pulseCsRows().filter((r) => pulseNorm(r.metric) !== pulseNorm(PULSE_TTFR));
+    const csRows = pulseCsRows();
     if (csRows.length) cs.appendChild(pulseSummaryTable(csRows));
-    else cs.appendChild(el(`<p class="pulse-empty">No Last 2 day Pylon rows on this night's Ops Summary.</p>`));
+    else cs.appendChild(el(`<p class="pulse-empty">No Yesterday Pylon rows on this night's Ops Summary.</p>`));
     const holds = pulseHoldRows();
     cs.appendChild(el(`<div class="pulse-label">On Hold External · manual · day 1, and 10 days or more</div>`));
     if (!state.holdCols.length) cs.appendChild(el(`<p class="pulse-empty">No On Hold External Detail tab in this Sheet.</p>`));
