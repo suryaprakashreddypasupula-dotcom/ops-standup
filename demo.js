@@ -49,8 +49,10 @@
       ["Last 30d", "ALL", "Customer Support", "Pylon BH TTR P99 — Waiting on SF/Eng (min)", 110],
     ],
     [`${P} Pylon Metric Audit`]: [
-      ["ticket_number", "title", "current_state", "created_at", "resolved", "bh_ttr_min", "was_waiting_on_sf_eng", "link"],
-      ["1001", "Demo portal question", "waiting_on_eng", "2026-09-28", "FALSE", "", "N", "https://example.com/tickets/1001"],
+      ["ticket_number", "title", "current_state", "created_at", "resolved", "bh_ttr_min", "was_waiting_on_sf_eng", "link", "direction"],
+      ["1001", "Demo portal question", "waiting_on_eng", "2026-09-28", "FALSE", "", "N", "https://example.com/tickets/1001", "Inbound"],
+      ["2001", "Demo outbound follow-up", "closed", "2026-09-28T15:00:00Z", "TRUE", 20, "N", "https://example.com/tickets/2001", "Outbound"],
+      ["2002", "Demo outbound clinic call", "closed", "2026-09-28T18:00:00Z", "TRUE", 35, "N", "https://example.com/tickets/2002", "Outbound"],
       ["1002", "Demo scan delay", "closed", "2026-09-10", "TRUE", 80, "Y", "https://example.com/tickets/1002"],
       ["1003", "Demo shipping note", "closed", "2026-09-12", "TRUE", 120, "Y", "https://example.com/tickets/1003"],
       ["1004", "Demo status check", "closed", "2026-09-11", "TRUE", 40, "N", "https://example.com/tickets/1004"],

@@ -1031,8 +1031,7 @@
         // Customer Support rows are whatever this night's Sheet wrote, in
         // that order. A completed count of 0 stays. Blank outbound TTFR
         // rows are not added back.
-        const inboundLine = pylonInboundLine(r.metric);
-        const drillKind = pylonWaitKind(r.metric) || (inboundLine ? "inbound:" + inboundLine : "");
+        const drillKind = pylonDrillKind(r.metric);
         if (drillKind && state.hasPylon) {
           td.classList.add("drill");
           td.title = "Show the tickets behind this number";
@@ -1420,8 +1419,7 @@
     return "";
   }
   function pulseOpenSummary(r) {
-    const inboundLine = pylonInboundLine(r.metric);
-    const drillKind = pylonWaitKind(r.metric) || (inboundLine ? "inbound:" + inboundLine : "");
+    const drillKind = pylonDrillKind(r.metric);
     if (drillKind && state.hasPylon) {
       openPylonDrawer(r, pylonTicketsFor(r, drillKind), drillKind);
       return true;
@@ -1444,8 +1442,7 @@
     }
     const value = el(`<div class="pulse-stat-value${tone ? " is-" + tone : ""}">${esc(shown)}${unit ? `<span>${esc(unit)}</span>` : ""}</div>`);
     if (r && pulseOpenSummary) {
-      const inboundLine = pylonInboundLine(r.metric);
-      const drillKind = pylonWaitKind(r.metric) || (inboundLine ? "inbound:" + inboundLine : "");
+      const drillKind = pylonDrillKind(r.metric);
       const can = (drillKind && state.hasPylon) || (num(r.value) !== 0 && (ordersForMetric(r).length || insolesForMetric(r).length));
       if (can) {
         value.classList.add("is-link");
@@ -1870,6 +1867,18 @@
     const s = String(v == null ? "" : v).trim().toUpperCase();
     return s === "Y" || s === "YES";
   }
+  // Overall volume, and the Inbound / Outbound split. Counted by created day.
+  function pylonVolumeKind(metric) {
+    const m = String(metric || "").replace(/\u2014/g, "-").replace(/\s+/g, " ").trim();
+    if (m === "Pylon Ticket Volume") return "volume";
+    if (m === "Pylon Ticket Volume - Outbound") return "outbound";
+    if (m === "Pylon Ticket Volume - Inbound") return "inbound";
+    return "";
+  }
+  function pylonDrillKind(metric) {
+    const inboundLine = pylonInboundLine(metric);
+    return pylonWaitKind(metric) || (inboundLine ? "inbound:" + inboundLine : "") || pylonVolumeKind(metric);
+  }
   // "Pylon Ticket Volume — Inbound — Clinical" (and Intelligence, Marketplace, Untagged).
   function pylonInboundLine(metric) {
     const m = String(metric || "").replace(/\u2014/g, "-").replace(/\s+/g, " ").trim();
@@ -1888,11 +1897,19 @@
   }
   function pylonTicketsFor(row, kind, tickets) {
     const isLine = kind.indexOf("inbound:") === 0;
+    const isVolume = kind === "volume" || kind === "outbound" || kind === "inbound";
     const list = (tickets || state.pylon || []).filter((ticket) => {
       if (isLine) {
         if (String(ticket.direction || "").trim().toLowerCase() !== "inbound") return false;
         if (!pylonInWindow(pylonStampDay(ticket.created_at), row.timeframe)) return false;
         return pylonInboundLineOf(ticket) === kind.slice("inbound:".length);
+      }
+      if (isVolume) {
+        if (!pylonInWindow(pylonStampDay(ticket.created_at), row.timeframe)) return false;
+        const dir = String(ticket.direction || "").trim().toLowerCase();
+        if (kind === "outbound") return dir === "outbound";
+        if (kind === "inbound") return dir === "inbound";
+        return true;
       }
       // Open count is the current status snapshot (any created date), same as the grid cell.
       if (kind === "open") return String(ticket.current_state || "").trim().toLowerCase() === "waiting_on_eng";
@@ -1900,6 +1917,10 @@
       if (!pylonInWindow(pylonStampDay(ticket.resolved_at), row.timeframe)) return false;
       return pylonYes(ticket.was_waiting_on_sf_eng) && isTrue(ticket.resolved);
     });
+    if (isVolume) {
+      list.sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
+      return list;
+    }
     const ttrNum = (v) => (v == null || String(v).trim() === "" ? null : num(v));
     list.sort((a, b) => {
       const an = ttrNum(a.bh_ttr_min);
@@ -1919,8 +1940,9 @@
       ? `Waiting on SF/Eng right now: ${list.length} ticket${list.length === 1 ? "" : "s"}`
       : `${row.timeframe}: ${list.length} ticket${list.length === 1 ? "" : "s"}`;
     const isLine = kind.indexOf("inbound:") === 0;
-    if ((kind === "done" || isLine) && gridN !== null && gridN !== list.length) sub += ` (the cell shows ${gridN})`;
-    if (kind !== "open" && !isLine) sub += ". This is the ticket's overall business-hours time from creation to close, not the time spent in Waiting on SF/Eng.";
+    const isVolume = kind === "volume" || kind === "outbound" || kind === "inbound";
+    if ((kind === "done" || isLine || isVolume) && gridN !== null && gridN !== list.length) sub += ` (the cell shows ${gridN})`;
+    if (kind !== "open" && !isLine && !isVolume) sub += ". This is the ticket's overall business-hours time from creation to close, not the time spent in Waiting on SF/Eng.";
     $("drawer-sub").textContent = sub;
     const body = $("drawer-body"); body.innerHTML = "";
     body.appendChild(el(`<div class="section-title">Tickets</div>`));
@@ -1933,6 +1955,9 @@
       card.appendChild(el(`<div class="po-head">${head}</div>`));
       if (ticket.title) card.appendChild(el(`<div class="po-meta">${esc(ticket.title)}</div>`));
       const meta = [];
+      if (ticket.direction && (kind === "volume" || kind === "outbound" || kind === "inbound")) meta.push(esc(String(ticket.direction)));
+      const created = String(ticket.created_at || "").slice(0, 10);
+      if (created && (kind === "volume" || kind === "outbound" || kind === "inbound")) meta.push(esc(created));
       if (ticket.current_state) meta.push(esc(ticket.current_state));
       if (ticket.bh_ttr_min != null && String(ticket.bh_ttr_min) !== "") meta.push(esc(String(ticket.bh_ttr_min)) + " bh min");
       if (meta.length) card.appendChild(el(`<div class="po-meta">${meta.join(" · ")}</div>`));
@@ -4881,7 +4906,7 @@
       });
   }
   function wbrPylonFor(data, row) {
-    const kind = pylonWaitKind(row.metric) || (pylonInboundLine(row.metric) ? "inbound:" + pylonInboundLine(row.metric) : "");
+    const kind = pylonDrillKind(row.metric);
     if (!kind) return [];
     // Only exact-day rows ("Yesterday (M_D)") and the open-count snapshot can
     // be reproduced from another night's audit tab; rolling windows depend on
