@@ -547,9 +547,12 @@
         "Comments": [
           ["One row per comment."],
           ["Open", "Case id", "Company", "Group", "Mode", "Comment day", "On the report day", "Case submitted yesterday", "Case submitted this week", "Flag", "Replied", "Within 5 working minutes", "Working minutes"],
-          ["https://platform.hikemedical.com/sample-clinic/intelligence/cases/demo-c", "demo-c", "Sample Clinic A", "CPO", "Team", "2026-12-02", "Yes", "Yes", "Yes", "Completed", "Yes", "Yes", 3],
+          ["Open", "demo-c", "Sample Clinic A", "CPO", "Team", "2026-12-02", "Yes", "Yes", "Yes", "Completed", "Yes", "Yes", 3],
           ["https://platform.hikemedical.com/sample-clinic/intelligence/cases/demo-a", "demo-a", "Sample Clinic A", "CPO", "Team", "2026-12-01", "No", "Yes", "Yes", "Hike owes next move", "Yes", "No", 40],
         ],
+      },
+      links: {
+        Comments: [null, null, "https://platform.hikemedical.com/sample-clinic/intelligence/cases/demo-c"],
       },
     },
   };

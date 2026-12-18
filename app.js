@@ -4651,21 +4651,50 @@
   function hitlYes(v) {
     return pylonYes(v) || isTrue(v);
   }
-  function hitlObjects(values) {
+  function hitlObjects(values, links) {
     if (!values || values.length < 2) return [];
     let headerAt = 0;
     const second = values[1] || [];
     if (/case id|comment day/i.test(String(second[1] || second[0] || ""))) headerAt = 1;
     const cols = (values[headerAt] || []).map((c) => String(c == null ? "" : c).trim());
+    const openAt = cols.findIndex((c) => hitlNorm(c) === "open");
     const rows = [];
     for (let i = headerAt + 1; i < values.length; i++) {
       const r = values[i];
       if (!r || r.every((v) => v === "" || v == null)) continue;
       const o = {};
       cols.forEach((c, j) => { if (c) o[c] = r[j] == null ? "" : r[j]; });
+      const link = links && links[i];
+      if (link && openAt >= 0) o[cols[openAt]] = link;
       rows.push(o);
     }
     return rows;
+  }
+  function hitlCellUrl(cell) {
+    if (!cell) return "";
+    if (cell.hyperlink) return cell.hyperlink;
+    const runs = cell.textFormatRuns || [];
+    for (let i = 0; i < runs.length; i++) {
+      const uri = runs[i] && runs[i].format && runs[i].format.link && runs[i].format.link.uri;
+      if (uri) return uri;
+    }
+    const entered = cell.userEnteredValue || {};
+    return hitlLink(entered.formulaValue || entered.stringValue);
+  }
+  // The workbook stores each platform URL as a hyperlink on the word "Open",
+  // not as a formula. values:batchGet only returns that word.
+  async function hitlOpenLinks(sheetId, tabs) {
+    const names = tabs.filter(Boolean);
+    if (!names.length) return {};
+    const q = names.map((t) => "ranges=" + encodeURIComponent(quoteTab(t) + "!A:A")).join("&");
+    const data = await api(`${SHEETS_API}/${sheetId}?${q}&includeGridData=true&fields=sheets(properties(title),data(rowData(values(hyperlink,userEnteredValue,textFormatRuns))))`);
+    const out = {};
+    (data.sheets || []).forEach((sheet, i) => {
+      const title = (sheet.properties && sheet.properties.title) || names[i];
+      const rowData = (((sheet.data || [])[0] || {}).rowData) || [];
+      out[title] = rowData.map((row) => hitlCellUrl(((row && row.values) || [])[0]));
+    });
+    return out;
   }
   function hitlCase(row) {
     const pick = (name) => {
@@ -4966,8 +4995,9 @@
       const raw = (name) => d.tabs[name] || d.tabs[findHitlTab(name)] || [];
       hitl.day = hitlParseReview(raw("Previous day"));
       hitl.week = hitlParseReview(raw("Previous week"));
-      hitl.cases = hitlObjects(raw("Cases")).map(hitlCase);
-      hitl.comments = hitlObjects(raw("Comments")).map(hitlComment);
+      const demoLinks = d.links || {};
+      hitl.cases = hitlObjects(raw("Cases"), demoLinks.Cases).map(hitlCase);
+      hitl.comments = hitlObjects(raw("Comments"), demoLinks.Comments).map(hitlComment);
       hitl.loaded = true;
       return;
     }
@@ -4986,8 +5016,10 @@
     }
     hitl.day = hitlParseReview(byTab[findHitlTab("Previous day")] || []);
     hitl.week = hitlParseReview(byTab[findHitlTab("Previous week")] || []);
-    hitl.cases = hitlObjects(byTab[findHitlTab("Cases")] || []).map(hitlCase);
-    hitl.comments = hitlObjects(byTab[findHitlTab("Comments")] || []).map(hitlComment);
+    let openLinks = {};
+    try { openLinks = await hitlOpenLinks(sheetId, ["Cases", "Comments"].map(findHitlTab)); } catch (_) {}
+    hitl.cases = hitlObjects(byTab[findHitlTab("Cases")] || [], openLinks[findHitlTab("Cases")]).map(hitlCase);
+    hitl.comments = hitlObjects(byTab[findHitlTab("Comments")] || [], openLinks[findHitlTab("Comments")]).map(hitlComment);
     hitl.loaded = true;
   }
   async function ensureHitlLoaded() {
