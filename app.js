@@ -80,6 +80,7 @@
     insolesPage: "summary",
     pulseTf: "Last 2d",
     afoPage: "afo-summary",
+    hitlPage: "hitl-day",
     wbrPage: "wbr-overview",
     wbr: {
       loading: false,
@@ -95,6 +96,11 @@
       authorized: [], authorizedCols: [],
       completed: [], completedCols: [],
       notes: [], notesCols: [],
+    },
+    hitl: {
+      loaded: false, loading: false, error: "",
+      sheetId: "", title: "", tabs: [], packs: [],
+      day: [], week: [], cases: [], comments: [],
     },
     page: "summary",
   };
@@ -4626,6 +4632,387 @@
     }
   }
 
+  // ───────────────────────── HITL ─────────────────────────
+  // Reads the nightly "{date} HITL Daily" workbook. Previous day and Previous
+  // week use the same layout as that Sheet. A count opens the cases behind it,
+  // grouped by day. A case opens the Intelligence case page.
+  function findHitlTab(suffix) {
+    return state.hitl.tabs.find((t) => t === suffix) || state.hitl.tabs.find((t) => t.endsWith(" " + suffix)) || null;
+  }
+  function hitlNorm(s) {
+    return String(s || "").replace(/\s+/g, " ").trim().toLowerCase();
+  }
+  function hitlLink(cell) {
+    const s = String(cell == null ? "" : cell).trim();
+    const formula = s.match(/HYPERLINK\("([^"]+)"/i);
+    if (formula) return formula[1];
+    return /^https?:\/\//i.test(s) ? s : "";
+  }
+  function hitlYes(v) {
+    return pylonYes(v) || isTrue(v);
+  }
+  function hitlObjects(values) {
+    if (!values || values.length < 2) return [];
+    let headerAt = 0;
+    const second = values[1] || [];
+    if (/case id|comment day/i.test(String(second[1] || second[0] || ""))) headerAt = 1;
+    const cols = (values[headerAt] || []).map((c) => String(c == null ? "" : c).trim());
+    const rows = [];
+    for (let i = headerAt + 1; i < values.length; i++) {
+      const r = values[i];
+      if (!r || r.every((v) => v === "" || v == null)) continue;
+      const o = {};
+      cols.forEach((c, j) => { if (c) o[c] = r[j] == null ? "" : r[j]; });
+      rows.push(o);
+    }
+    return rows;
+  }
+  function hitlCase(row) {
+    const pick = (name) => {
+      const key = Object.keys(row).find((c) => hitlNorm(c) === name);
+      return key ? row[key] : "";
+    };
+    const yes = {};
+    Object.keys(row).forEach((c) => { if (hitlYes(row[c])) yes[hitlNorm(c)] = true; });
+    return {
+      url: hitlLink(pick("open")),
+      caseId: String(pick("case id") || "").trim(),
+      company: String(pick("company") || "").trim(),
+      group: String(pick("group") || "").trim(),
+      program: String(pick("program") || "").trim(),
+      submittedOn: String(pick("submitted day") || "").slice(0, 10),
+      status: String(pick("status at end") || "").trim(),
+      flag: String(pick("flag") || "").trim(),
+      tasks: String(pick("open tasks") || "").trim(),
+      yes: yes,
+    };
+  }
+  function hitlComment(row) {
+    const pick = (name) => {
+      const key = Object.keys(row).find((c) => hitlNorm(c) === name);
+      return key ? row[key] : "";
+    };
+    const yes = {};
+    Object.keys(row).forEach((c) => { if (hitlYes(row[c])) yes[hitlNorm(c)] = true; });
+    if (yes["case submitted yesterday"]) yes["submitted yesterday"] = true;
+    if (yes["case submitted this week"]) yes["submitted this week"] = true;
+    return {
+      url: hitlLink(pick("open")),
+      caseId: String(pick("case id") || "").trim(),
+      company: String(pick("company") || "").trim(),
+      group: String(pick("group") || "").trim(),
+      mode: String(pick("mode") || "").trim(),
+      commentOn: String(pick("comment day") || "").slice(0, 10),
+      flag: String(pick("flag") || "").trim(),
+      minutes: pick("working minutes"),
+      yes: yes,
+    };
+  }
+  function hitlParseReview(values) {
+    const sections = [];
+    let current = null;
+    (values || []).forEach((raw) => {
+      const cells = (raw || []).map((v) => (v == null ? "" : v));
+      const label = String(cells[0] || "").trim();
+      const rest = cells.slice(1, 4);
+      const filled = rest.filter((v) => String(v).trim() !== "");
+      if (!label && !filled.length) return;
+      const head = filled.length && rest.every((v) => !String(v).trim() || /cpo|total/i.test(String(v)));
+      if (head && /cpo|total/i.test(filled.join(" "))) {
+        if (!current) {
+          current = { title: "", rows: [] };
+          sections.push(current);
+        }
+        current.columns = rest.map((v) => String(v).replace(/^Comments:\s*/i, "").trim());
+        return;
+      }
+      const nums = rest.map((v) => num(v));
+      if (label && nums.some((n) => n !== null)) {
+        if (!current) {
+          current = { title: "", rows: [] };
+          sections.push(current);
+        }
+        current.rows.push({ label: label, values: nums });
+        return;
+      }
+      if (label && !filled.length && !/^(report day|week:|pulled |scope:|cpo =|cases submitted:|status and|flag categories|comments:|section |working minutes:|reply =|percentiles|the balancing)/i.test(label)) {
+        current = { title: label, rows: [], columns: ["CPO", "All except CPO", "Total"] };
+        sections.push(current);
+      }
+    });
+    return sections.filter((s) => s.rows.length);
+  }
+  function hitlSectionKey(title) {
+    const t = hitlNorm(title);
+    if (t.startsWith("1.") || t === "cases") return "cases";
+    if (t.startsWith("how the open")) return "bridge";
+    if (t.startsWith("2.") || t.includes("status at end")) return "status";
+    if (t.startsWith("3.") || t.includes("dashboard flag")) return "flag";
+    if (t.startsWith("open tasks")) return "tasks";
+    if (t.startsWith("4.") || t.includes("comments on those new")) return "flag-comments";
+    if (t.startsWith("5.")) return "comments";
+    if (t.startsWith("6.")) return "cpo-check";
+    return "";
+  }
+  function hitlGroupOk(row, group) {
+    const g = hitlNorm(group);
+    if (!g || g === "total") return true;
+    const rowGroup = hitlNorm(row.group);
+    if (g.includes("except")) return rowGroup.includes("except");
+    if (g.includes("cpo")) return rowGroup === "cpo";
+    return true;
+  }
+  function hitlDrill(section, label, period) {
+    const key = hitlSectionKey(section);
+    const name = hitlNorm(label);
+    if (!key || !name || name.startsWith("check:")) return null;
+    const submitted = period === "week" ? "submitted this week" : "submitted yesterday";
+    const completed = period === "week" ? "completed this week" : "completed yesterday";
+    const submittedDone = period === "week" ? "submitted and completed this week" : "submitted and completed yesterday";
+    const openStart = period === "week" ? "open at start of the week" : "open at start of yesterday";
+    const caseFlag = (flag) => ({ source: "case", test: (row) => !!row.yes[flag] });
+    if (key === "cases" || key === "bridge") {
+      if (name.startsWith("cases submitted") || name.startsWith("plus:")) return caseFlag(submitted);
+      if (name.startsWith("of those")) return caseFlag(submittedDone);
+      if (name.startsWith("all cases completed") || name.startsWith("less:")) return caseFlag(completed);
+      if (name.startsWith("open at end") || name.startsWith("equals:")) return caseFlag("open at end");
+      if (name.startsWith("open at start")) return caseFlag(openStart);
+      return null;
+    }
+    if (key === "status" || key === "flag" || key === "tasks") {
+      if (name === "total new cases") return caseFlag(submitted);
+      if (name.startsWith("work in progress")) {
+        return { source: "case", test: (row) => !!row.yes[submitted] && !/^(completed|in normal flow)/.test(hitlNorm(row.flag)) };
+      }
+      if (name.startsWith("overlay:")) return { source: "case", test: (row) => !!row.yes[submitted] && !!row.yes["customer asked for a reply"] };
+      if (key === "status") return { source: "case", test: (row) => !!row.yes[submitted] && hitlNorm(row.status) === name };
+      if (key === "flag") return { source: "case", test: (row) => !!row.yes[submitted] && hitlNorm(row.flag) === name };
+      if (name.startsWith("cases with at least one open task")) return { source: "case", test: (row) => !!row.yes[submitted] && !!row.yes["has an open task"] };
+      return { source: "case", test: (row) => !!row.yes[submitted] && hitlNorm(row.tasks).includes(name) };
+    }
+    if (key === "flag-comments" || key === "comments" || key === "cpo-check") {
+      if (name.startsWith("within 5 min") || name.startsWith("median") || /^p9[059]\b/.test(name)) return null;
+      const mode = key === "cpo-check" ? "requester" : "team";
+      return {
+        source: "comment",
+        test: (row) => {
+          if (hitlNorm(row.mode) !== mode) return false;
+          if (key === "flag-comments") {
+            if (!row.yes[submitted]) return false;
+            if (name !== "total" && hitlNorm(row.flag) !== name) return false;
+          } else if (period === "day" && !row.yes["on the report day"]) return false;
+          if (name === "replied") return !!row.yes.replied;
+          if (name.startsWith("no reply")) return !row.yes.replied;
+          if (name.startsWith("replied within 5")) return !!row.yes["within 5 working minutes"];
+          if (name === "comments" || name === "total") return true;
+          return false;
+        },
+      };
+    }
+    return null;
+  }
+  function hitlDayLabel(iso, count, noun) {
+    const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    const when = m
+      ? new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" })
+      : (iso || "No date");
+    return `${when} · ${count} ${noun}`;
+  }
+  function openHitlDrawer(title, group, list, source) {
+    clearDrawerCopy();
+    const noun = source === "comment" ? "comment" : "case";
+    const nouns = source === "comment" ? "comments" : "cases";
+    $("drawer-title").textContent = title;
+    $("drawer-sub").textContent = `${group && hitlNorm(group) !== "total" ? group + " · " : ""}${list.length} ${list.length === 1 ? noun : nouns}. Newest day first.`;
+    const body = $("drawer-body");
+    body.innerHTML = "";
+    if (!list.length) {
+      body.appendChild(el(`<div class="empty">No matching ${nouns} on this night's HITL workbook.</div>`));
+    }
+    const field = source === "comment" ? "commentOn" : "submittedOn";
+    const groups = new Map();
+    list.forEach((row) => {
+      const day = row[field] || "No date";
+      if (!groups.has(day)) groups.set(day, []);
+      groups.get(day).push(row);
+    });
+    const days = [...groups.keys()].sort((a, b) => (a === "No date") - (b === "No date") || b.localeCompare(a));
+    days.forEach((day) => {
+      const rows = groups.get(day);
+      body.appendChild(el(`<div class="hitl-day">${esc(hitlDayLabel(day, rows.length, rows.length === 1 ? noun : nouns))}</div>`));
+      rows.forEach((row) => {
+        const card = el(`<div class="po-card"></div>`);
+        const label = row.caseId || row.company || "Case";
+        const head = row.url
+          ? `<a href="${esc(row.url)}" target="_blank" rel="noopener">${esc(label)}</a>`
+          : `<b>${esc(label)}</b>`;
+        card.appendChild(el(`<div class="po-head">${head}</div>`));
+        const meta = [];
+        if (row.company) meta.push(esc(row.company));
+        if (row.program) meta.push(esc(row.program));
+        if (row.status) meta.push(esc(row.status));
+        if (row.flag) meta.push(esc(row.flag));
+        if (source === "comment" && row.minutes != null && String(row.minutes) !== "") meta.push(esc(String(row.minutes)) + " min");
+        if (meta.length) card.appendChild(el(`<div class="po-meta">${meta.join(" · ")}</div>`));
+        body.appendChild(card);
+      });
+    });
+    setDrawerCopy("Cases", "Copy the case ids", list.map((row) => row.caseId), "case", "cases");
+    $("drawer").hidden = false;
+    $("scrim").hidden = false;
+  }
+  function renderHitlPage(hostId, sections, period) {
+    const host = $(hostId);
+    host.innerHTML = "";
+    const hitl = state.hitl;
+    if (hitl.loading) { host.appendChild(el(`<div class="empty">Loading HITL workbook…</div>`)); return; }
+    if (hitl.error) { host.appendChild(el(`<div class="empty">${esc(hitl.error)}</div>`)); return; }
+    if (!hitl.sheetId) { host.appendChild(el(`<div class="empty">No HITL Daily workbook is shared with this Google account yet.</div>`)); return; }
+    host.appendChild(el(`<div class="page-head"><h2>HITL</h2><span class="legend">${esc(period === "week" ? "Last 5 business days" : "Previous business day")}. Click a number to see the cases, grouped by day. Click a case to open it.</span></div>`));
+    if (!sections.length) {
+      host.appendChild(el(`<div class="empty">This workbook has no ${period === "week" ? "Previous week" : "Previous day"} rows.</div>`));
+      return;
+    }
+    sections.forEach((section) => {
+      const block = el(`<section class="hitl-section"></section>`);
+      if (section.title) block.appendChild(el(`<h3>${esc(section.title)}</h3>`));
+      const cols = section.columns && section.columns.length ? section.columns : ["CPO", "All except CPO", "Total"];
+      const table = el(`<table class="grid"><thead><tr><th></th>${cols.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody></tbody></table>`);
+      const tb = table.querySelector("tbody");
+      section.rows.forEach((row) => {
+        const drill = hitlDrill(section.title, row.label, period);
+        const tr = document.createElement("tr");
+        const label = document.createElement("td");
+        label.className = "text";
+        label.textContent = row.label;
+        tr.appendChild(label);
+        cols.forEach((col, i) => {
+          const td = document.createElement("td");
+          const value = row.values[i];
+          td.className = "num";
+          td.textContent = value == null ? "" : (/sla/i.test(row.label) && Math.abs(value) <= 1 ? (value * 100).toFixed(1) + "%" : String(value));
+          if (drill && value) {
+            td.classList.add("drill");
+            td.title = "Show the cases behind this number";
+            td.onclick = () => {
+              const pool = drill.source === "comment" ? hitl.comments : hitl.cases;
+              const list = pool.filter((item) => drill.test(item) && hitlGroupOk(item, col));
+              openHitlDrawer(row.label, col, list, drill.source);
+            };
+          } else if (value === 0) td.classList.add("zero");
+          tr.appendChild(td);
+        });
+        tb.appendChild(tr);
+      });
+      const wrap = el(`<div class="grid-wrap"></div>`);
+      wrap.appendChild(table);
+      block.appendChild(wrap);
+      host.appendChild(block);
+    });
+  }
+  function renderHitl() {
+    renderHitlPage("page-hitl-day", state.hitl.day, "day");
+    renderHitlPage("page-hitl-week", state.hitl.week, "week");
+  }
+  async function latestHitlId() {
+    if (state.demo) return "demo-hitl";
+    const q = "mimeType='application/vnd.google-apps.spreadsheet' and trashed=false and name contains 'HITL Daily'";
+    const url = "https://www.googleapis.com/drive/v3/files?pageSize=20&orderBy=createdTime desc"
+      + "&fields=files(id,name,createdTime)&supportsAllDrives=true&includeItemsFromAllDrives=true"
+      + "&q=" + encodeURIComponent(q);
+    const data = await api(url);
+    const files = (data.files || []).filter((f) => /^\d{1,2}_\d{1,2}\s+HITL Daily\b/i.test(String(f.name || "").trim()));
+    files.sort((a, b) => String(b.createdTime || "").localeCompare(String(a.createdTime || "")));
+    if (!files.length) return "";
+    const looks = (tabs) => tabs.some((t) => t === "Previous day" || t === "Cases");
+    for (const f of files) {
+      try {
+        const meta = await api(`${SHEETS_API}/${f.id}?fields=sheets.properties.title`);
+        const tabs = (meta.sheets || []).map((s) => s.properties.title);
+        if (looks(tabs)) return f.id;
+      } catch (_) {}
+    }
+    return files[0].id;
+  }
+  async function listHitlPacks() {
+    if (state.demo) {
+      return state.hitl.sheetId ? [{ id: state.hitl.sheetId, label: packNightLabel(state.hitl.title), date: packNightDate(state.hitl.title, "") }] : [];
+    }
+    const q = "mimeType='application/vnd.google-apps.spreadsheet' and trashed=false and name contains 'HITL Daily'";
+    const url = "https://www.googleapis.com/drive/v3/files?pageSize=40&orderBy=createdTime desc"
+      + "&fields=files(id,name,createdTime)&supportsAllDrives=true&includeItemsFromAllDrives=true"
+      + "&q=" + encodeURIComponent(q);
+    const data = await api(url);
+    const files = (data.files || []).filter((f) => /^\d{1,2}_\d{1,2}\s+HITL Daily\b/i.test(String(f.name || "").trim()));
+    files.sort((a, b) => String(b.createdTime || "").localeCompare(String(a.createdTime || "")));
+    const seen = new Set();
+    const packs = [];
+    files.forEach((f) => {
+      const label = packNightLabel(f.name);
+      if (seen.has(label)) return;
+      seen.add(label);
+      packs.push({ id: f.id, label: label, date: packNightDate(f.name, f.createdTime) });
+    });
+    return packs;
+  }
+  async function loadHitlSheet(sheetId) {
+    const hitl = state.hitl;
+    hitl.sheetId = sheetId;
+    hitl.error = "";
+    if (state.demo && window.OPS_STANDUP_DEMO && window.OPS_STANDUP_DEMO.hitl) {
+      const d = window.OPS_STANDUP_DEMO.hitl;
+      hitl.title = d.title || "HITL Daily";
+      hitl.tabs = Object.keys(d.tabs || {});
+      const raw = (name) => d.tabs[name] || d.tabs[findHitlTab(name)] || [];
+      hitl.day = hitlParseReview(raw("Previous day"));
+      hitl.week = hitlParseReview(raw("Previous week"));
+      hitl.cases = hitlObjects(raw("Cases")).map(hitlCase);
+      hitl.comments = hitlObjects(raw("Comments")).map(hitlComment);
+      hitl.loaded = true;
+      return;
+    }
+    const meta = await api(`${SHEETS_API}/${sheetId}?fields=properties.title,sheets.properties.title`);
+    hitl.title = (meta.properties && meta.properties.title) || "HITL Daily";
+    hitl.tabs = (meta.sheets || []).map((s) => s.properties.title);
+    const wanted = ["Previous day", "Previous week", "Cases", "Comments"].map(findHitlTab).filter(Boolean);
+    const byTab = {};
+    if (wanted.length) {
+      const ranges = wanted.map((t) => "ranges=" + encodeURIComponent(quoteTab(t))).join("&");
+      const batch = await api(`${SHEETS_API}/${sheetId}/values:batchGet?${ranges}&valueRenderOption=FORMULA`);
+      (batch.valueRanges || []).forEach((vr, i) => {
+        const name = vr.range ? vr.range.split("!")[0].replace(/^'|'$/g, "").replace(/''/g, "'") : wanted[i];
+        byTab[name] = vr.values || [];
+      });
+    }
+    hitl.day = hitlParseReview(byTab[findHitlTab("Previous day")] || []);
+    hitl.week = hitlParseReview(byTab[findHitlTab("Previous week")] || []);
+    hitl.cases = hitlObjects(byTab[findHitlTab("Cases")] || []).map(hitlCase);
+    hitl.comments = hitlObjects(byTab[findHitlTab("Comments")] || []).map(hitlComment);
+    hitl.loaded = true;
+  }
+  async function ensureHitlLoaded() {
+    const hitl = state.hitl;
+    if (hitl.loaded || hitl.loading) return;
+    hitl.loading = true;
+    hitl.error = "";
+    renderHitl();
+    try {
+      const id = await latestHitlId();
+      if (id) {
+        await loadHitlSheet(id);
+        try { hitl.packs = await listHitlPacks(); } catch (_) {
+          hitl.packs = hitl.sheetId ? [{ id: hitl.sheetId, label: packNightLabel(hitl.title), date: packNightDate(hitl.title, "") }] : [];
+        }
+      } else hitl.loaded = true;
+    } catch (e) {
+      hitl.error = e.message || "Could not load the HITL workbook.";
+    } finally {
+      hitl.loading = false;
+      renderHitl();
+      syncTopbarForMode();
+    }
+  }
+
   // ───────────────────────── Weekly Business Review ─────────────────────────
   // Leads review their own week. Every number comes from the nightly Ops
   // Standup Sheets already in Drive: daily cells are each night's "Last 2d"
@@ -5504,13 +5891,19 @@
   }
 
   function activePacks() {
-    return state.mode === "afo" ? state.afo.packs : nightPacks;
+    if (state.mode === "afo") return state.afo.packs;
+    if (state.mode === "hitl") return state.hitl.packs;
+    return nightPacks;
   }
   function activeSheetId() {
-    return state.mode === "afo" ? state.afo.sheetId : state.sheetId;
+    if (state.mode === "afo") return state.afo.sheetId;
+    if (state.mode === "hitl") return state.hitl.sheetId;
+    return state.sheetId;
   }
   function activeTitle() {
-    return state.mode === "afo" ? (state.afo.title || "CPO Willowbrook") : state.title;
+    if (state.mode === "afo") return state.afo.title || "CPO Willowbrook";
+    if (state.mode === "hitl") return state.hitl.title || "HITL Daily";
+    return state.title;
   }
   function syncTopbarForMode() {
     const signedIn = $("gate").hidden;
@@ -5521,10 +5914,11 @@
     });
     document.title = state.mode === "afo"
       ? "Ops Standup AFO"
-      : (state.mode === "wbr" ? "Weekly Business Review" : "Ops Standup (Insoles)");
+      : (state.mode === "hitl" ? "HITL" : (state.mode === "wbr" ? "Weekly Business Review" : "Ops Standup (Insoles)"));
     if (!signedIn) return;
     $("tabs").hidden = state.mode !== "insoles";
     $("tabs-afo").hidden = state.mode !== "afo";
+    $("tabs-hitl").hidden = state.mode !== "hitl";
     $("tabs-wbr").hidden = state.mode !== "wbr";
     $("pack-title").textContent = state.mode === "wbr" ? "Weekly Business Review" : activeTitle();
     const link = $("sheet-link");
@@ -5543,7 +5937,7 @@
   }
 
   async function setMode(mode) {
-    if (mode !== "insoles" && mode !== "afo" && mode !== "wbr") return;
+    if (mode !== "insoles" && mode !== "afo" && mode !== "hitl" && mode !== "wbr") return;
     state.mode = mode;
     closeDrawer();
     closePackPop();
@@ -5552,6 +5946,9 @@
       if (mode === "afo") {
         showPage(state.afoPage || "afo-summary");
         await ensureAfoLoaded();
+      } else if (mode === "hitl") {
+        showPage(state.hitlPage || "hitl-day");
+        await ensureHitlLoaded();
       } else if (mode === "wbr") {
         showPage(state.wbrPage || "wbr-overview");
         await loadWbrWeek(state.wbr.weekKey);
@@ -5565,6 +5962,7 @@
   function showPage(p) {
     state.page = p;
     if (p.indexOf("afo-") === 0) state.afoPage = p;
+    else if (p.indexOf("hitl-") === 0) state.hitlPage = p;
     else if (p.indexOf("wbr-") === 0) state.wbrPage = p;
     else state.insolesPage = p;
     document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b.dataset.page === p));
@@ -5592,6 +5990,9 @@
     $("page-afo-authorized").hidden = p !== "afo-authorized";
     $("page-afo-completed").hidden = p !== "afo-completed";
     $("page-afo-notes").hidden = p !== "afo-notes";
+    $("page-hitl-day").hidden = p !== "hitl-day";
+    $("page-hitl-week").hidden = p !== "hitl-week";
+    if (p === "hitl-day" || p === "hitl-week") renderHitl();
     Object.keys(WBR_TEAMS).forEach((k) => { const s = $("page-" + k); if (s) s.hidden = p !== k; });
     if (WBR_TEAMS[p] && !state.wbr.loading) renderWbr();
   }
@@ -5625,6 +6026,9 @@
       if (state.mode === "afo") {
         showPage(state.afoPage || "afo-summary");
         await ensureAfoLoaded();
+      } else if (state.mode === "hitl") {
+        showPage(state.hitlPage || "hitl-day");
+        await ensureHitlLoaded();
       } else if (state.mode === "wbr") {
         showPage(state.wbrPage || "wbr-overview");
         await loadWbrWeek(state.wbr.weekKey);
@@ -5810,6 +6214,26 @@
       } catch (e) {
         toast(e.message || "Could not open that night", true);
         try { await loadAfoSheet(previous); renderAfoAll(); syncTopbarForMode(); showPage(stay); } catch (_) {}
+      } finally {
+        btn.disabled = false;
+        paintPackPill();
+      }
+      return;
+    }
+    if (state.mode === "hitl") {
+      if (!btn || !id || id === state.hitl.sheetId) return;
+      const previous = state.hitl.sheetId;
+      const stay = state.hitlPage || "hitl-day";
+      btn.disabled = true;
+      closeDrawer();
+      try {
+        await loadHitlSheet(id);
+        renderHitl();
+        syncTopbarForMode();
+        showPage(stay);
+      } catch (e) {
+        toast(e.message || "Could not open that night", true);
+        try { await loadHitlSheet(previous); renderHitl(); syncTopbarForMode(); showPage(stay); } catch (_) {}
       } finally {
         btn.disabled = false;
         paintPackPill();

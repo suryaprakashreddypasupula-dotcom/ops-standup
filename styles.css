@@ -703,6 +703,8 @@ table.grid th { box-shadow: 0 1px 0 var(--border); }
 /* The 15-Minute Pulse uses the same grids as the reports, at full width.
    A bad number is red text. The row background stays plain. */
 .pulse-section { margin: 8px 0 22px; }
+.hitl-section h3 { margin: 22px 0 8px; font-size: 18px; font-weight: 700; letter-spacing: -.02em; }
+.hitl-day { margin: 16px 0 6px; font-size: 15px; font-weight: 700; }
 .pulse-station {
   display: flex; align-items: center; gap: 12px;
   margin: 26px 0 12px; padding: 0 0 10px;
