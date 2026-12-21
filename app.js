@@ -5251,7 +5251,7 @@
       let sole = { solegen: [], solegenReasons: [] };
       try { sole = await readSolegenTabs(pack.id, tabs); } catch (_) {}
       const entry = {
-        summary: state.summary || [], delinquency: state.delinquency || [],
+        summary: state.summary || [], delinquency: state.delinquency || [], notes: state.notes || [],
         detail: state.detail || [], orders: state.orders || [], quality: state.quality || [],
         pylon: state.pylon || [], solegen: sole.solegen, solegenReasons: sole.solegenReasons,
       };
@@ -5262,7 +5262,7 @@
     const tabs = (meta.sheets || []).map((s) => s.properties.title);
     const find = (suffix) => tabs.find((t) => t === suffix) || tabs.find((t) => t.endsWith(" " + suffix)) || null;
     const names = {
-      summary: find("Ops Summary"), del: find("Delinquency by Station"), detail: find("Delinquency Detail"),
+      summary: find("Ops Summary"), del: find("Delinquency by Station"), detail: find("Delinquency Detail"), notes: find(NOTES_TAB),
       ots: find("OTS Report"), tat: find("TAT Report"), quality: find("Quality Detail"), pylon: find("Pylon Metric Audit"),
     };
     const wanted = Object.values(names).filter(Boolean);
@@ -5276,7 +5276,7 @@
     let sole = { solegen: [], solegenReasons: [] };
     try { sole = await readSolegenTabs(pack.id, tabs); } catch (_) {}
     const entry = {
-      summary: rows("summary"), delinquency: rows("del"), detail: rows("detail"),
+      summary: rows("summary"), delinquency: rows("del"), detail: rows("detail"), notes: rows("notes"),
       orders: ordersBehindSummary(rows("ots"), rows("tat")), quality: rows("quality"), pylon: rows("pylon"),
       solegen: sole.solegen, solegenReasons: sole.solegenReasons,
     };
@@ -5417,33 +5417,47 @@
     body.appendChild(el(`<p class="muted small">Read only. Notes live on the Ops Summary tab for that night.</p>`));
     $("drawer").hidden = false; $("scrim").hidden = false;
   }
-  function openWbrDelinquencyDrawer(day, item, col, list) {
+  function openWbrDelinquencyDrawer(day, item, col, list, expected = list.length) {
     clearDrawerCopy();
     const label = col === "customer_overdue" ? "Customer overdue" : "Step overdue";
     $("drawer-title").textContent = `${item.factory} · ${item.station}`;
-    $("drawer-sub").textContent = `${day.label} · ${label}: ${list.length} PO${list.length === 1 ? "" : "s"}`;
+    $("drawer-sub").textContent = `${day.label} · ${label}: ${expected} PO${expected === 1 ? "" : "s"}`;
     const body = $("drawer-body"); body.innerHTML = "";
+    body.scrollTop = 0;
+    const context = wbrStepContext(day, list);
+    context.forEach((step) => {
+      if (!step.orders.length || !step.notes.length) return;
+      body.appendChild(el(`<div class="section-title">${esc(step.name)} · Station notes</div>`));
+      step.notes.forEach((note) => body.appendChild(el(`<div class="wbr-step-note">${renderNoteHtml(note.note)}</div>`)));
+    });
     body.appendChild(el(`<div class="section-title">Orders</div>`));
     if (!list.length) body.appendChild(el(`<div class="empty">No matching rows in that night's Delinquency Detail.</div>`));
+    else if (list.length !== expected) body.appendChild(el(`<p class="muted">The station report counts ${expected} orders. ${list.length} matching detail rows are available.</p>`));
     list.sort((a, b) => (num(b.days_past_step_due) || -999) - (num(a.days_past_step_due) || -999));
     list.forEach((d) => {
       const card = el(`<div class="po-card"></div>`);
       const wbUrl = d.workbench_id ? `${CFG.WORKBENCH_BASE}/${encodeURIComponent(d.workbench_id)}` : "";
       const pills = [];
       if (isTrue(d.customer_overdue)) pills.push(`<span class="pill co">customer overdue</span>`);
-      if (d.classification === "OVERDUE") pills.push(`<span class="pill overdue">step overdue ${esc(d.days_past_step_due)}d</span>`);
+      if (d.classification === "OVERDUE") pills.push(`<span class="pill overdue">step overdue${d.days_past_step_due !== "" && d.days_past_step_due != null ? ` ${esc(d.days_past_step_due)} BD` : ""}</span>`);
       else if (d.classification) pills.push(`<span class="pill">${esc(String(d.classification).toLowerCase().replace(/_/g, " "))}</span>`);
       if (d.rework_category) pills.push(`<span class="pill rework">${esc(d.rework_category)}</span>`);
       const poHtml = wbUrl ? `<a href="${wbUrl}" target="_blank" rel="noopener">${esc(d.po_number)}</a>` : `<b>${esc(d.po_number)}</b>`;
       const meta = [];
       if (d.company_name) meta.push(`<b>${esc(d.company_name)}</b>`);
-      if (d.status) meta.push(esc(d.status));
+      const step = context.get(stationKey(d));
+      meta.push(esc(step.name.startsWith(step.owner) ? step.name : `${step.owner} · ${step.name}`));
       if (d.go_live) meta.push(`go-live ${esc(d.go_live)}`);
+      if (d.step_start) meta.push(`entered ${esc(d.step_start)}`);
       if (d.step_due_date) meta.push(`step due ${esc(d.step_due_date)}`);
       card.appendChild(el(`<div class="po-head">${poHtml} ${pills.join(" ")}</div>`));
       if (meta.length) card.appendChild(el(`<div class="po-meta">${meta.join(" · ")}</div>`));
+      for (const note of step.poNotes.get(d.po_number) || []) {
+        card.appendChild(el(`<div class="wbr-step-note"><b>PO note:</b> ${renderNoteHtml(note.note)}</div>`));
+      }
       body.appendChild(card);
     });
+    setDrawerCopy("POs", "Copy the PO numbers", list.map((d) => d.po_number), "PO", "POs");
     body.appendChild(el(`<p class="muted small">Read only. Add notes from the Delinquency by Station tab for that night.</p>`));
     $("drawer").hidden = false; $("scrim").hidden = false;
   }
@@ -5564,6 +5578,226 @@
     return { cls: "none", text: "" };
   }
 
+  const WBR_STEP_TEAMS = ["Design", "Printing", "Production", "Shipping"];
+  function wbrStepOwner(r) {
+    const group = String(r.station_group || r.station || "").trim();
+    return group === "Production" && String(r.status).trim() === "POST_PRINT_QA" ? "Printing" : group;
+  }
+  function wbrStepCount(r) {
+    const value = r["Step overdue"] ?? r.step_overdue;
+    return String(value ?? "").trim() ? num(value) : null;
+  }
+  function wbrStepName(r) {
+    const [base, suffix] = String(r.status || "").split(" — ");
+    return [STATION_LABELS[base] || base || wbrStepOwner(r), suffix].filter(Boolean).join(" — ");
+  }
+
+  // Match the original station even when a different team owns the follow-up.
+  // Notes must come from the selected night's report, not the open standup.
+  function wbrStepContext(day, list) {
+    const steps = new Map();
+    const getStep = (r) => {
+      const key = stationKey(r);
+      if (!steps.has(key)) steps.set(key, {
+        owner: wbrStepOwner(r), name: wbrStepName(r), orders: [], notes: [], poNotes: new Map(),
+      });
+      return steps.get(key);
+    };
+    const add = (step, note, po) => {
+      if (!String(note.note || "").trim()) return;
+      if (!po) { step.notes.push(note); return; }
+      if (!step.poNotes.has(po)) step.poNotes.set(po, []);
+      step.poNotes.get(po).push(note);
+    };
+    for (const r of day.data.delinquency) {
+      const step = getStep(r);
+      notesOnRow(r, Object.keys(r)).forEach((n) => add(step, n, n.po_number));
+    }
+    for (const d of list) {
+      const step = getStep(d);
+      step.orders.push(d);
+      notesOnRow(d, Object.keys(d)).forEach((n) => add(step, n, n.po_number || d.po_number));
+    }
+    for (const n of day.data.notes || []) {
+      const step = steps.get(stationKey(n));
+      if (!step || n.page !== "delinquency") continue;
+      if (n.level === "station") add(step, n);
+      if (n.level === "po" && n.po_number) add(step, n, n.po_number);
+    }
+    return steps;
+  }
+
+  function wbrStepCheck(step) {
+    const status = step.name.toLowerCase();
+    if (status.includes("not queued")) return "Are the files ready, and when can these jobs enter the queue?";
+    if (status.includes("paused")) return "Why did the printer pause, and when can it restart?";
+    if (status.includes("awaiting collection")) return "Who can collect the prints and move them to the next step?";
+    if (status.includes("post-print qa")) return "Which prints can be released and which need a reprint?";
+    if (status.includes("needs shoes")) return "Are the matching shoes available? If not, when will they arrive?";
+    if (status.includes("awaiting shipment")) return "Are the orders packed for the next pickup?";
+    return {
+      Design: "Which orders need more information, and which are ready for review?",
+      Printing: "Which jobs need intervention before the next handoff?",
+      Production: "What is blocking the oldest jobs, and who can clear them this shift?",
+      Shipping: "Which orders still need packing or labels before pickup?",
+    }[step.owner];
+  }
+
+  function wbrStepSnapshot(day, team) {
+    return WBR_FACTORIES.map((factory) => {
+      const rows = day.data.delinquency.filter((r) => String(r.factory).trim() === factory && WBR_STEP_TEAMS.includes(wbrStepOwner(r)));
+      const scoped = team ? rows.filter((r) => wbrStepOwner(r) === team) : rows;
+      const known = rows.some((r) => wbrStepCount(r) != null) && scoped.every((r) => wbrStepCount(r) != null);
+      const count = known ? scoped.reduce((sum, r) => sum + wbrStepCount(r), 0) : null;
+      return { factory, count, rows: scoped.filter((r) => wbrStepCount(r) > 0) };
+    });
+  }
+
+  // A change in queue size is a net change, not a count of newly late orders.
+  function wbrStepChange(current, previous) {
+    if (current.count == null || previous?.count == null || current.count === previous.count) return "";
+    const rising = current.count > previous.count;
+    const changes = new Map();
+    for (const r of previous.rows) changes.set(stationKey(r), { name: wbrStepName(r), value: -wbrStepCount(r) });
+    for (const r of current.rows) {
+      const key = stationKey(r);
+      const change = changes.get(key) || { name: wbrStepName(r), value: 0 };
+      change.value += wbrStepCount(r);
+      changes.set(key, change);
+    }
+    const peak = [...changes.values()].sort((a, b) => rising ? b.value - a.value : a.value - b.value)[0];
+    return rising ? `Largest increase: ${peak.name} +${peak.value}` : `Largest decrease: ${peak.name} ${peak.value}`;
+  }
+
+  function wbrStepInsight(row, context) {
+    const step = context.get(stationKey(row));
+    const count = wbrStepCount(row);
+    const ages = step.orders.map((o) => o.days_past_step_due).filter((v) => v != null && v !== "").map(num).filter((v) => v != null);
+    const oldest = ages.length ? Math.max(...ages) : null;
+    const po = step.orders.find((o) => step.poNotes.has(o.po_number));
+    const note = step.notes.length ? ["Station note", step.notes[0]]
+      : po ? [`PO ${po.po_number}`, step.poNotes.get(po.po_number)[0]] : null;
+    const facts = [];
+    if (step.orders.length !== count) facts.push(`${step.orders.length} detail rows for ${count} orders`);
+    if (oldest != null) facts.push(`Oldest: ${oldest} business day${oldest === 1 ? "" : "s"} late`);
+    const categories = new Map();
+    step.orders.forEach((o) => {
+      const name = String(o.rework_category || "").trim();
+      if (name) categories.set(name, (categories.get(name) || 0) + 1);
+    });
+    categories.forEach((n, name) => facts.push(`${name}: ${n}`));
+    const customer = step.orders.filter((o) => isTrue(o.customer_overdue)).length;
+    if (customer) facts.push(`${customer} also customer overdue`);
+    return { ...step, factory: row.factory, count, oldest, facts: facts.join(" · "), note };
+  }
+
+  function renderWbrSteps(host, days) {
+    const panel = el(`<section class="wbr-section wbr-steps">
+      <div class="wbr-section-head"><div><h3>Step-overdue backlog, day by day</h3>
+        <div class="muted">Orders still at a step after its due date. The customer deadline may still be on track.</div></div>
+        <select aria-label="Filter step overdue by team"><option value="">All teams</option>${WBR_STEP_TEAMS.map((t) => `<option>${t}</option>`).join("")}</select>
+      </div>
+      <div class="step-layout"><div class="step-chart">
+        <div class="wbr-legend">${WBR_FACTORIES.map((f) => `<span class="wbr-lg"><i style="background:${WBR_COLORS[f]}"></i>${f}</span>`).join("")}</div>
+        <div class="step-days" role="group" aria-label="Select a report day"></div>
+        <div class="muted small">Select a day to compare facilities. Each day is a snapshot, not new orders.</div>
+      </div><div class="step-focus" aria-live="polite"></div></div>
+      <details class="step-breakdown"><summary></summary><div class="step-list"></div></details>
+    </section>`);
+    const filter = panel.querySelector("select");
+    const trend = panel.querySelector(".step-days");
+    const focus = panel.querySelector(".step-focus");
+    const breakdown = panel.querySelector(".step-list");
+    let selected = days.length - 1;
+    let series;
+
+    function orderButton(factory, station, count, orders, text) {
+      const button = el(`<button type="button" class="step-link">${esc(text)}</button>`);
+      button.title = `Open ${factory} · ${station} · ${count} step overdue`;
+      button.setAttribute("aria-label", button.title);
+      button.onclick = () => openWbrDelinquencyDrawer(days[selected], { factory, station }, "Step overdue", orders, count);
+      return button;
+    }
+
+    function stepInfo(step) {
+      const note = step.note;
+      const info = el(`<div class="step-info">
+        <div class="step-facts">${esc(step.facts)}</div>
+        ${note ? `<div class="wbr-step-note"><b>${esc(note[0])}:</b> ${renderNoteHtml(note[1].note)}</div>`
+          : `<div class="muted">No delay note recorded for this step or its overdue POs.</div>`}
+        <div><b>Ask the ${esc(step.owner)} lead:</b> ${esc(wbrStepCheck(step))}</div>
+      </div>`);
+      return info;
+    }
+
+    function selectDay(index) {
+      selected = index;
+      Array.from(trend.children).forEach((button, i) => button.setAttribute("aria-pressed", String(i === index)));
+      const day = days[index];
+      const overdue = day.data.detail.filter((d) => d.bucket_kind === "wip" && WIP_FILTERS["Step overdue"](d));
+      const context = wbrStepContext(day, overdue);
+      focus.replaceChildren();
+      breakdown.replaceChildren();
+      const ranked = [];
+      const byPriority = (a, b) => b.count - a.count || b.oldest - a.oldest || a.name.localeCompare(b.name);
+      series[index].forEach((site, i) => {
+        const { factory, count, rows } = site;
+        const previous = series[index - 1]?.[i];
+        const diff = count != null && previous?.count != null ? count - previous.count : null;
+        const delta = diff == null ? "" : `${diff > 0 ? "+" : ""}${diff} vs ${days[index - 1].label}`;
+        const box = el(`<div class="step-site" style="--site:${WBR_COLORS[factory]}">
+          <div class="step-site-head"><strong>${factory}</strong><span>${esc(day.label)}</span></div>
+          <div class="step-total"><span>${count ?? "—"}</span> <span class="muted">${esc(delta)}</span></div>
+        </div>`);
+        focus.appendChild(box);
+        const change = wbrStepChange(site, previous);
+        if (change) box.appendChild(el(`<div class="step-change">${esc(change)}</div>`));
+        if (!count) {
+          box.appendChild(el(`<p class="muted">${count == null ? "No station counts reported." : "No orders past their step due date."}</p>`));
+          return;
+        }
+        const steps = rows.map((r) => wbrStepInsight(r, context)).sort(byPriority);
+        ranked.push(...steps);
+        const orders = steps.flatMap((s) => s.orders);
+        const total = box.querySelector(".step-total");
+        total.firstChild.replaceWith(orderButton(factory, filter.value || "All teams", count, orders, count));
+        total.firstChild.appendChild(el(`<small> overdue ›</small>`));
+        const top = steps[0];
+        box.appendChild(orderButton(factory, top.name, top.count, top.orders, `Top step: ${top.name} · ${top.count} of ${count} ›`));
+        box.appendChild(stepInfo(top));
+      });
+      panel.querySelector("details").hidden = !ranked.length;
+      panel.querySelector("summary").textContent = `Review ${ranked.length} overdue step${ranked.length === 1 ? "" : "s"} · ${day.label}`;
+      ranked.sort(byPriority).forEach((step) => {
+        const row = el(`<div class="step-item"><div><strong>${esc(step.factory)}</strong></div></div>`);
+        row.firstChild.appendChild(orderButton(step.factory, step.name, step.count, step.orders,
+          `${step.name} · ${step.count} PO${step.count === 1 ? "" : "s"} ›`));
+        row.appendChild(stepInfo(step));
+        breakdown.appendChild(row);
+      });
+    }
+
+    function draw() {
+      series = days.map((day) => wbrStepSnapshot(day, filter.value));
+      const peak = Math.max(1, ...series.flat().map((site) => site.count));
+      trend.replaceChildren();
+      series.forEach((sites, i) => {
+        const label = days[i].label;
+        const button = el(`<button type="button" class="step-day">
+          <span class="step-pair">${sites.map(({ factory, count }) => `<span style="--site:${WBR_COLORS[factory]};height:${100 * count / peak}%"><b>${count ?? "—"}</b></span>`).join("")}</span>
+          ${esc(label)}</button>`);
+        button.title = [label, ...sites.map((s) => `${s.factory}: ${s.count ?? "not reported"}`)].join(" · ");
+        button.setAttribute("aria-label", button.title);
+        button.onclick = () => selectDay(i);
+        trend.appendChild(button);
+      });
+      selectDay(selected);
+    }
+    filter.onchange = draw;
+    draw();
+    host.appendChild(panel);
+  }
+
   function renderWbrOverview(host, week, days, latest) {
     const weekWord = week.closed ? "This week" : "Week to date";
     const sum = latest.data.summary;
@@ -5650,23 +5884,16 @@
     const teamSec = el(`<div class="wbr-section"></div>`);
     teamSec.appendChild(el(`<div class="wbr-section-head"><h3>Teams, ${esc(weekWord.toLowerCase())}</h3><span class="legend">Last 7d from the ${esc(latest.label)} report · backlog is the latest night's count · click a card to open that team's page</span></div>`));
     const strip = el(`<div class="wbr-teams"></div>`);
-    const backlogFor = (groups, pick) => {
-      let cust = 0, step = 0;
-      (latest.data.delinquency || []).forEach((r) => {
-        if (!WBR_FACTORIES.includes(String(r.factory || "").trim())) return;
-        const g = String(r.station_group || "").trim(), st = String(r.status || "").trim();
-        const owner = (g === "Production" && st === "POST_PRINT_QA") ? "Printing" : g;
-        if (!groups.includes(owner)) return;
-        cust += num(r.customer_overdue) || 0; step += num(r["Step overdue"]) || 0;
-      });
-      return { cust, step };
-    };
     const stationCard = (page, name, station, groups) => {
       const p99 = v7("ALL", `${station} TAT P99 (BD)`);
       const comp = v7("ALL", `${station} Compliance %`);
       const sf = v7("SOLEFORGE", `${station} Compliance %`), sm = v7("SOLEMATE", `${station} Compliance %`);
       const st = wbrStatus("compliance", comp);
-      const bl = backlogFor(groups);
+      const sites = wbrStepSnapshot(latest, name);
+      const step = sites.every((s) => s.count != null) ? sites[0].count + sites[1].count : "—";
+      const cust = latest.data.delinquency.reduce((total, r) =>
+        WBR_FACTORIES.includes(String(r.factory).trim()) && groups.includes(wbrStepOwner(r))
+          ? total + (num(r.customer_overdue) || 0) : total, 0);
       const card = el(`<div class="wbr-team ${st.cls}"></div>`);
       card.innerHTML = `
         <div class="wbr-team-head"><span class="wbr-team-name">${esc(name)}</span><span class="wbr-chip ${st.cls}">${esc(st.text)}</span></div>
@@ -5675,8 +5902,9 @@
         <div class="wbr-team-spark">${wbrSpark(daily("ALL", `${station} TAT P99 (BD)`), true)}</div>
         <div class="wbr-team-row"><span>Compliance</span><b>${esc(wbrFmtNum(comp, "pct"))}%</b></div>
         <div class="wbr-team-row muted small"><span>SoleForge ${esc(wbrFmtNum(sf, "pct"))}% · SoleMate ${esc(wbrFmtNum(sm, "pct"))}%</span></div>
-        <div class="wbr-team-row"><span>Step overdue</span><b>${bl.step}</b></div>
-        <div class="wbr-team-row"><span>Customer overdue</span><b>${bl.cust}</b></div>`;
+        <div class="wbr-team-row"><span>Step overdue</span><b>${step}</b></div>
+        <div class="wbr-team-row muted small"><span>SoleForge ${sites[0].count ?? "—"} · SoleMate ${sites[1].count ?? "—"}</span></div>
+        <div class="wbr-team-row"><span>Customer overdue</span><b>${cust}</b></div>`;
       card.onclick = () => { showPage(page); };
       return card;
     };
@@ -5705,9 +5933,10 @@
     }
     teamSec.appendChild(strip);
     host.appendChild(teamSec);
+    renderWbrSteps(host, days);
 
     // ── C. Charts ──
-    const charts = el(`<div class="wbr-charts"></div>`);
+    const charts = el(`<div class="wbr-charts wbr-trends"></div>`);
     const chart = (title, sub, html) => {
       const c = el(`<div class="wbr-chart-card"></div>`);
       c.innerHTML = `<div class="wbr-chart-title">${esc(title)}</div><div class="muted small">${esc(sub)}</div>${html}`;
@@ -5720,16 +5949,6 @@
     charts.appendChild(chart("Reject rate, day by day", "% of completed insoles · each night's Last 2d", wbrLineChart({
       labels, kind: "pct", unit: "%", zero: true,
       series: WBR_FACTORIES.map((f) => ({ name: f, color: WBR_COLORS[f], values: daily(f, "Overall Reject Rate") })),
-    })));
-    const backlogByDay = (group) => days.map((d) => (d.data.delinquency || []).reduce((s, r) => {
-      if (!WBR_FACTORIES.includes(String(r.factory || "").trim())) return s;
-      const g = String(r.station_group || "").trim(), st = String(r.status || "").trim();
-      const owner = (g === "Production" && st === "POST_PRINT_QA") ? "Printing" : g;
-      return owner === group ? s + (num(r["Step overdue"]) || 0) : s;
-    }, 0));
-    charts.appendChild(chart("Step-overdue backlog, day by day", "Orders past their step due date · both facilities", wbrBarChart({
-      labels,
-      stacks: ["Design", "Printing", "Production", "Shipping"].map((g) => ({ name: g, color: WBR_COLORS[g], values: backlogByDay(g) })),
     })));
     charts.appendChild(chart("Support tickets, day by day", "Created that day · each night's Yesterday row", wbrBarChart({
       labels,
@@ -6093,7 +6312,7 @@
         const status = String(r.status || "").trim();
         // Post-print QA sits in the Production group on the Sheet, but the
         // print team owns it. Team pages use the owning team, not the group.
-        const owner = (group === "Production" && status === "POST_PRINT_QA") ? "Printing" : group;
+        const owner = wbrStepOwner(r);
         if (groups && !groups.includes(owner)) return;
         // Production is always split by step. A team page (one or two groups)
         // also shows each status so the lead sees their own queue.
@@ -6104,7 +6323,7 @@
         if (!delRowsMap.has(k)) delRowsMap.set(k, { factory: f, station: s, group: group, status: status });
         const cur = m.get(k) || { cust: 0, step: 0, rows: [] };
         cur.cust += num(r.customer_overdue) || 0;
-        cur.step += num(r["Step overdue"] != null ? r["Step overdue"] : r.step_overdue) || 0;
+        cur.step += wbrStepCount(r) || 0;
         cur.rows.push(r);
         m.set(k, cur);
       });
@@ -6149,7 +6368,7 @@
             if (cell && val > 0) {
               td.classList.add("clickable");
               td.title = `Show the ${val} PO${val === 1 ? "" : "s"} behind this number`;
-              td.onclick = () => openWbrDelinquencyDrawer(d, item, col, detailBehind(d, cell, col));
+              td.onclick = () => openWbrDelinquencyDrawer(d, item, col, detailBehind(d, cell, col), val);
             } else if (cell && val === 0) td.classList.add("zero");
             return td;
           };
