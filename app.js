@@ -100,6 +100,7 @@
     hitl: {
       loaded: false, loading: false, error: "",
       sheetId: "", title: "", tabs: [], packs: [],
+      payloads: null,
       day: [], week: [], cases: [], comments: [],
     },
     page: "summary",
@@ -4941,8 +4942,72 @@
     });
   }
   function renderHitl() {
-    renderHitlPage("page-hitl-day", state.hitl.day, "day");
-    renderHitlPage("page-hitl-week", state.hitl.week, "week");
+    const note = $("hitl-sheet-note");
+    const page = window.HITL_PAGE;
+    const hitl = state.hitl;
+    if (!note || !page) return;
+    if (hitl.loading) {
+      note.hidden = false;
+      note.textContent = "Reading the nightly HITL sheet…";
+      page.clear();
+      return;
+    }
+    if (hitl.error) {
+      note.hidden = false;
+      note.textContent = hitl.error;
+      page.say("");
+      return;
+    }
+    if (state.demo) {
+      note.hidden = false;
+      note.textContent = "Demo does not include the HITL sheet.";
+      page.say("");
+      return;
+    }
+    if (!hitl.sheetId) {
+      note.hidden = false;
+      note.textContent = "No HITL Daily workbook is shared with this Google account yet.";
+      page.say("");
+      return;
+    }
+    if (!hitl.payloads) {
+      note.hidden = false;
+      note.textContent = "This HITL sheet does not have the Compliance page data yet. It arrives with the nightly pack.";
+      page.say("");
+      return;
+    }
+    note.hidden = true;
+    note.textContent = "";
+    page.load(hitl.payloads);
+  }
+  function readHitlPageData(values) {
+    const rows = (values || []).filter((row) => row && row.length);
+    const headerAt = rows.findIndex((row) => String(row[0] || "").trim().toLowerCase() === "source");
+    if (headerAt < 0) return null;
+    const grouped = {};
+    rows.slice(headerAt + 1).forEach((row) => {
+      const source = String(row[0] || "").trim();
+      const part = Number(row[1]);
+      const parts = Number(row[2]);
+      let chunk = String(row[3] == null ? "" : row[3]);
+      if (chunk.startsWith("~")) chunk = chunk.slice(1);
+      if (!source || !part || !parts) return;
+      if (!grouped[source]) grouped[source] = { parts: parts, chunks: {} };
+      grouped[source].chunks[part] = chunk;
+    });
+    const need = ["work", "quality", "errors", "case_time", "followup", "ai"];
+    const payloads = {};
+    for (const source of need) {
+      const item = grouped[source];
+      if (!item) return null;
+      let text = "";
+      for (let i = 1; i <= item.parts; i++) {
+        if (item.chunks[i] == null) return null;
+        text += item.chunks[i];
+      }
+      payloads[source === "ai" ? "ai_snapshot" : source] = JSON.parse(text);
+    }
+    return payloads;
   }
   async function latestHitlId() {
     if (state.demo) return "demo-hitl";
@@ -4954,12 +5019,11 @@
     const files = (data.files || []).filter((f) => /^\d{1,2}_\d{1,2}\s+HITL Daily\b/i.test(String(f.name || "").trim()));
     files.sort((a, b) => String(b.createdTime || "").localeCompare(String(a.createdTime || "")));
     if (!files.length) return "";
-    const looks = (tabs) => tabs.some((t) => t === "Previous day" || t === "Cases");
     for (const f of files) {
       try {
         const meta = await api(`${SHEETS_API}/${f.id}?fields=sheets.properties.title`);
         const tabs = (meta.sheets || []).map((s) => s.properties.title);
-        if (looks(tabs)) return f.id;
+        if (tabs.some((t) => t === "Page data")) return f.id;
       } catch (_) {}
     }
     return files[0].id;
@@ -4989,39 +5053,38 @@
     const hitl = state.hitl;
     hitl.sheetId = sheetId;
     hitl.error = "";
-    if (state.demo && window.OPS_STANDUP_DEMO && window.OPS_STANDUP_DEMO.hitl) {
-      const d = window.OPS_STANDUP_DEMO.hitl;
-      hitl.title = d.title || "HITL Daily";
-      hitl.tabs = Object.keys(d.tabs || {});
-      const raw = (name) => d.tabs[name] || d.tabs[findHitlTab(name)] || [];
-      hitl.day = hitlParseReview(raw("Previous day"));
-      hitl.week = hitlParseReview(raw("Previous week"));
-      const demoLinks = d.links || {};
-      hitl.cases = hitlObjects(raw("Cases"), demoLinks.Cases).map(hitlCase);
-      hitl.comments = hitlObjects(raw("Comments"), demoLinks.Comments).map(hitlComment);
+    hitl.payloads = null;
+    if (state.demo) {
+      hitl.title = "HITL Daily";
+      hitl.tabs = [];
       hitl.loaded = true;
       return;
     }
     const meta = await api(`${SHEETS_API}/${sheetId}?fields=properties.title,sheets.properties.title`);
     hitl.title = (meta.properties && meta.properties.title) || "HITL Daily";
     hitl.tabs = (meta.sheets || []).map((s) => s.properties.title);
-    const wanted = ["Previous day", "Previous week", "Cases", "Comments"].map(findHitlTab).filter(Boolean);
-    const byTab = {};
-    if (wanted.length) {
-      const ranges = wanted.map((t) => "ranges=" + encodeURIComponent(quoteTab(t))).join("&");
-      const batch = await api(`${SHEETS_API}/${sheetId}/values:batchGet?${ranges}&valueRenderOption=FORMULA`);
-      (batch.valueRanges || []).forEach((vr, i) => {
-        const name = vr.range ? vr.range.split("!")[0].replace(/^'|'$/g, "").replace(/''/g, "'") : wanted[i];
-        byTab[name] = vr.values || [];
-      });
+    const tab = findHitlTab("Page data");
+    if (tab) {
+      const batch = await api(`${SHEETS_API}/${sheetId}/values:batchGet?ranges=${encodeURIComponent(quoteTab(tab))}&valueRenderOption=FORMATTED_VALUE`);
+      const values = (((batch.valueRanges || [])[0]) || {}).values || [];
+      hitl.payloads = readHitlPageData(values);
     }
-    hitl.day = hitlParseReview(byTab[findHitlTab("Previous day")] || []);
-    hitl.week = hitlParseReview(byTab[findHitlTab("Previous week")] || []);
-    let openLinks = {};
-    try { openLinks = await hitlOpenLinks(sheetId, ["Cases", "Comments"].map(findHitlTab)); } catch (_) {}
-    hitl.cases = hitlObjects(byTab[findHitlTab("Cases")] || [], openLinks[findHitlTab("Cases")]).map(hitlCase);
-    hitl.comments = hitlObjects(byTab[findHitlTab("Comments")] || [], openLinks[findHitlTab("Comments")]).map(hitlComment);
     hitl.loaded = true;
+  }
+  async function refreshHitlSheet() {
+    const hitl = state.hitl;
+    if (state.demo || !hitl.sheetId || hitl.loading) return;
+    hitl.loading = true;
+    hitl.error = "";
+    renderHitl();
+    try {
+      await loadHitlSheet(hitl.sheetId);
+    } catch (e) {
+      hitl.error = e.message || "Could not read the HITL sheet.";
+    } finally {
+      hitl.loading = false;
+      renderHitl();
+    }
   }
   async function ensureHitlLoaded() {
     const hitl = state.hitl;
@@ -5045,6 +5108,7 @@
       syncTopbarForMode();
     }
   }
+  if (window.HITL_PAGE) window.HITL_PAGE.requestRefresh = () => { refreshHitlSheet(); };
 
   // ───────────────────────── Weekly Business Review ─────────────────────────
   // Leads review their own week. Every number comes from the nightly Ops
@@ -6590,7 +6654,7 @@
     if (!signedIn) return;
     $("tabs").hidden = state.mode !== "insoles";
     $("tabs-afo").hidden = state.mode !== "afo";
-    $("tabs-hitl").hidden = state.mode !== "hitl";
+    $("tabs-hitl").hidden = true;
     $("tabs-wbr").hidden = state.mode !== "wbr";
     $("pack-title").textContent = state.mode === "wbr" ? "Weekly Business Review" : activeTitle();
     const link = $("sheet-link");
