@@ -172,6 +172,18 @@ table.grid.wbr-table tbody tr:hover td.wbr-week-col { background: #eef2f7; }
 .wbr-chart-card { background: #fff; border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px 10px; }
 .wbr-chart-title { font-weight: 700; font-size: 13px; color: var(--accent); }
 .wbr-chart { width: 100%; height: 170px; display: block; margin-top: 8px; }
+.wbr-chart-tall { height: 420px; }
+.solegen-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 12px 0 16px; }
+.solegen-kpi { background: #fff; border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; border-top: 3px solid #8a8f98; }
+.solegen-kpi.r { border-top-color: #257de0; }
+.solegen-kpi.h { border-top-color: #f47230; }
+.solegen-kpi-label { color: var(--muted); font-size: 12px; line-height: 1.3; }
+.solegen-kpi-value { font-size: 26px; font-weight: 700; margin-top: 4px; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.solegen-kpi-sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.solegen-reasons { margin-top: 14px; }
+.solegen-table th { white-space: normal; }
+tr.solegen-week td { font-weight: 700; background: #eef4fc; }
+@media (max-width: 900px) { .solegen-kpis { grid-template-columns: 1fr 1fr; } }
 .wbr-chart .wbr-grid line { stroke: var(--border-soft); stroke-width: 1; }
 .wbr-chart text { font-size: 10px; fill: var(--muted); }
 .wbr-chart .wbr-lines path { fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }

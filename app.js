@@ -5090,7 +5090,7 @@
     },
     "wbr-design": {
       label: "Design",
-      intro: "Foot model and insole design. Orders waiting on design, how fast they clear, and designs sent back.",
+      intro: "SoleGen runner and human designs through Design QC, then foot model and insole design turnaround.",
       kpis: [
         { name: "Design TAT P99 (BD)", label: "Design TAT P99", unit: "BD", kind: "bd", lowerBetter: true },
         { name: "Design Compliance %", label: "Design compliance", unit: "%", kind: "pct", lowerBetter: false },
@@ -5223,14 +5223,37 @@
     return `${fmt(week.start)} – ${fmt(week.end)}, ${week.end.getUTCFullYear()}`;
   }
 
+  async function readSolegenTabs(sheetId, tabs) {
+    const find = (suffix) => (tabs || []).find((t) => t === suffix) || (tabs || []).find((t) => t.endsWith(" " + suffix)) || null;
+    const metrics = find("SoleGen Design Metrics");
+    const reasons = find("SoleGen Design Reasons");
+    const wanted = [metrics, reasons].filter(Boolean);
+    if (!wanted.length) return { solegen: [], solegenReasons: [] };
+    const ranges = wanted.map((t) => "ranges=" + encodeURIComponent(quoteTab(t))).join("&");
+    const batch = await api(`${SHEETS_API}/${sheetId}/values:batchGet?${ranges}&valueRenderOption=FORMATTED_VALUE`);
+    const byTab = {};
+    (batch.valueRanges || []).forEach((vr, i) => { byTab[wanted[i]] = vr.values || []; });
+    return {
+      solegen: metrics ? toObjects(byTab[metrics] || [], metrics).rows : [],
+      solegenReasons: reasons ? toObjects(byTab[reasons] || [], reasons).rows : [],
+    };
+  }
+
   // One night's tabs, read once and cached for the session.
   async function fetchWbrPack(pack) {
     if (state.wbr.cache[pack.id]) return state.wbr.cache[pack.id];
     if (pack.id === state.sheetId) {
+      let tabs = state.tabs || [];
+      if (!tabs.length) {
+        const meta = await api(`${SHEETS_API}/${pack.id}?fields=sheets.properties.title`);
+        tabs = (meta.sheets || []).map((s) => s.properties.title);
+      }
+      let sole = { solegen: [], solegenReasons: [] };
+      try { sole = await readSolegenTabs(pack.id, tabs); } catch (_) {}
       const entry = {
         summary: state.summary || [], delinquency: state.delinquency || [],
         detail: state.detail || [], orders: state.orders || [], quality: state.quality || [],
-        pylon: state.pylon || [],
+        pylon: state.pylon || [], solegen: sole.solegen, solegenReasons: sole.solegenReasons,
       };
       state.wbr.cache[pack.id] = entry;
       return entry;
@@ -5250,9 +5273,12 @@
       (batch.valueRanges || []).forEach((vr, i) => { byTab[wanted[i]] = vr.values || []; });
     }
     const rows = (key) => (names[key] ? toObjects(byTab[names[key]] || [], names[key]).rows : []);
+    let sole = { solegen: [], solegenReasons: [] };
+    try { sole = await readSolegenTabs(pack.id, tabs); } catch (_) {}
     const entry = {
       summary: rows("summary"), delinquency: rows("del"), detail: rows("detail"),
       orders: ordersBehindSummary(rows("ots"), rows("tat")), quality: rows("quality"), pylon: rows("pylon"),
+      solegen: sole.solegen, solegenReasons: sole.solegenReasons,
     };
     state.wbr.cache[pack.id] = entry;
     return entry;
@@ -5471,27 +5497,64 @@
     return `<svg class="wbr-chart" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><g class="wbr-grid">${grid}</g><g class="wbr-x">${xl}</g><g class="wbr-lines">${lines}</g></svg><div class="wbr-legend">${legend}</div>`;
   }
   function wbrBarChart(opts) {
-    // opts: { labels:[], stacks:[{name, color, values:[]}] }
+    // opts: { labels:[], stacks:[{name, color, values:[]}], grouped, unit }
     const w = 520, h = opts.height || 150, padL = 36, padR = 12, padT = 12, padB = 24;
     const n = opts.labels.length;
+    const grouped = !!opts.grouped;
     const totals = opts.labels.map((_, i) => opts.stacks.reduce((s, st) => s + (num(st.values[i]) || 0), 0));
-    const max = Math.max(1, ...totals);
+    const peak = grouped
+      ? Math.max(1, ...opts.stacks.flatMap((st) => st.values.map((v) => num(v) || 0)))
+      : Math.max(1, ...totals);
+    const max = opts.max || peak;
     const slot = (w - padL - padR) / Math.max(n, 1);
     const bw = Math.min(46, slot * 0.6);
     const y = (v) => padT + (h - padT - padB) * (1 - v / max);
-    const grid = [0, 0.5, 1].map((t) => `<line x1="${padL}" x2="${w - padR}" y1="${y(max * t).toFixed(1)}" y2="${y(max * t).toFixed(1)}"/><text x="${padL - 6}" y="${(y(max * t) + 3).toFixed(1)}" text-anchor="end">${Math.round(max * t)}</text>`).join("");
+    const tick = (v) => opts.unit === "%" ? `${Math.round(v)}%` : String(Math.round(v));
+    const grid = [0, 0.5, 1].map((t) => `<line x1="${padL}" x2="${w - padR}" y1="${y(max * t).toFixed(1)}" y2="${y(max * t).toFixed(1)}"/><text x="${padL - 6}" y="${(y(max * t) + 3).toFixed(1)}" text-anchor="end">${tick(max * t)}</text>`).join("");
     const bars = opts.labels.map((l, i) => {
-      let acc = 0; const cx = padL + slot * i + slot / 2;
-      const segs = opts.stacks.map((st) => {
-        const v = num(st.values[i]) || 0; if (!v) return "";
-        const y1 = y(acc + v), y0 = y(acc); acc += v;
-        return `<rect x="${(cx - bw / 2).toFixed(1)}" y="${y1.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(0, y0 - y1).toFixed(1)}" fill="${st.color}"><title>${esc(st.name)} · ${esc(l)}: ${v}</title></rect>`;
-      }).join("");
-      const total = totals[i] ? `<text x="${cx.toFixed(1)}" y="${(y(totals[i]) - 4).toFixed(1)}" text-anchor="middle" class="wbr-bar-total">${totals[i]}</text>` : "";
-      return segs + total + `<text x="${cx.toFixed(1)}" y="${h - 6}" text-anchor="middle">${esc(l)}</text>`;
+      const cx = padL + slot * i + slot / 2;
+      let segs = "";
+      if (grouped) {
+        const groupW = Math.min(52, slot * 0.72);
+        const each = groupW / Math.max(opts.stacks.length, 1);
+        segs = opts.stacks.map((st, s) => {
+          const raw = st.values[i];
+          if (raw == null || raw === "") return "";
+          const v = num(raw) || 0;
+          const x = cx - groupW / 2 + s * each;
+          const y1 = y(v);
+          return `<rect x="${x.toFixed(1)}" y="${y1.toFixed(1)}" width="${Math.max(2, each - 2).toFixed(1)}" height="${Math.max(0, y(0) - y1).toFixed(1)}" fill="${st.color}"><title>${esc(st.name)} · ${esc(l)}: ${v}${opts.unit || ""}</title></rect>`;
+        }).join("");
+      } else {
+        let acc = 0;
+        segs = opts.stacks.map((st) => {
+          const v = num(st.values[i]) || 0; if (!v) return "";
+          const y1 = y(acc + v), y0 = y(acc); acc += v;
+          return `<rect x="${(cx - bw / 2).toFixed(1)}" y="${y1.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(0, y0 - y1).toFixed(1)}" fill="${st.color}"><title>${esc(st.name)} · ${esc(l)}: ${v}</title></rect>`;
+        }).join("");
+        if (totals[i]) segs += `<text x="${cx.toFixed(1)}" y="${(y(totals[i]) - 4).toFixed(1)}" text-anchor="middle" class="wbr-bar-total">${totals[i]}</text>`;
+      }
+      return segs + `<text x="${cx.toFixed(1)}" y="${h - 6}" text-anchor="middle">${esc(l)}</text>`;
     }).join("");
     const legend = opts.stacks.map((s) => `<span class="wbr-lg"><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join("");
     return `<svg class="wbr-chart" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><g class="wbr-grid">${grid}</g><g class="wbr-x">${bars}</g></svg><div class="wbr-legend">${legend}</div>`;
+  }
+  function wbrHBarChart(opts) {
+    const rows = opts.rows || [];
+    if (!rows.length) return `<div class="empty">No reject reasons on this night's report.</div>`;
+    const w = 640, rowH = 22, padL = 150, padR = 16, padT = 8, padB = 8;
+    const h = padT + padB + rows.length * rowH;
+    const max = Math.max(1, ...rows.flatMap((r) => [r.runner || 0, r.human || 0]));
+    const x = (v) => padL + (w - padL - padR) * (v / max);
+    const bars = rows.map((r, i) => {
+      const y = padT + i * rowH;
+      const rw = Math.max(0, x(r.runner || 0) - padL);
+      const hw = Math.max(0, x(r.human || 0) - padL);
+      return `<text x="${padL - 8}" y="${y + 14}" text-anchor="end">${esc(r.name)}</text>`
+        + `<rect x="${padL}" y="${y + 2}" width="${rw.toFixed(1)}" height="8" fill="${opts.runner}"><title>${esc(r.name)} · runner: ${r.runner || 0}</title></rect>`
+        + `<rect x="${padL}" y="${y + 11}" width="${hw.toFixed(1)}" height="8" fill="${opts.human}"><title>${esc(r.name)} · human: ${r.human || 0}</title></rect>`;
+    }).join("");
+    return `<svg class="wbr-chart wbr-chart-tall" viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMinYMin meet">${bars}</svg><div class="wbr-legend"><span class="wbr-lg"><i style="background:${opts.runner}"></i>SoleGen runner</span><span class="wbr-lg"><i style="background:${opts.human}"></i>Human designer</span></div>`;
   }
 
   function wbrStatus(kind, v) {
@@ -5679,6 +5742,186 @@
     host.appendChild(el(`<p class="muted small wbr-foot">Percentiles are read from the Sheet as published, never averaged. Status: compliance ≥95% on track, ≥90% watch, else behind; support first response ≤60 min on track, ≤120 watch.</p>`));
   }
 
+  const SOLEGEN_RUNNER = "#257de0";
+  const SOLEGEN_HUMAN = "#f47230";
+  function solegenCol(row, names) {
+    const keys = Object.keys(row || {});
+    for (const name of names) {
+      const want = wbrNorm(name);
+      const hit = keys.find((k) => wbrNorm(k) === want);
+      if (hit) return row[hit];
+    }
+    return "";
+  }
+  function solegenNum(row, names) {
+    const v = num(solegenCol(row, names));
+    return v == null ? 0 : v;
+  }
+  function solegenDay(row) {
+    const m = String(solegenCol(row, ["Day (CT)", "day"]) || "").match(/^(\d{4}-\d{2}-\d{2})/);
+    return m ? m[1] : "";
+  }
+  function solegenPct(n, d, digits) {
+    if (!d) return "–";
+    return (100 * n / d).toFixed(digits == null ? 1 : digits) + "%";
+  }
+  function solegenFmt(n) {
+    return Number(n || 0).toLocaleString("en-US");
+  }
+  function renderSolegenDesign(host, week, days) {
+    let source = null;
+    for (let i = days.length - 1; i >= 0; i--) {
+      if ((days[i].data.solegen || []).length) { source = days[i]; break; }
+    }
+    const sec = el(`<div class="wbr-section solegen-section"></div>`);
+    sec.appendChild(el(`<div class="wbr-section-head"><h3>SoleGen design performance</h3><span class="legend">America/Chicago days from the ${source ? esc(source.pack.label) : "latest"} SoleGen Design Metrics tab · Design QC is SoleGen Review</span></div>`));
+    if (!source) {
+      sec.appendChild(el(`<div class="empty">This week's reports have no SoleGen Design Metrics tab yet.</div>`));
+      host.appendChild(sec);
+      return;
+    }
+    const start = utcKey(week.start);
+    const end = utcKey(week.end);
+    const daily = (source.data.solegen || []).map((row) => {
+      const day = solegenDay(row);
+      if (!day || day < start || day > end) return null;
+      const runner = solegenNum(row, ["Designed by SoleGen runner"]);
+      const human = solegenNum(row, ["Designed by human"]);
+      const released = solegenNum(row, ["Orders designed → sent to print", "Orders designed -> sent to print"]);
+      return {
+        day,
+        label: (() => {
+          const d = new Date(day + "T00:00:00Z");
+          return d.toLocaleString("en-US", { weekday: "short", timeZone: "UTC" }) + " " + (d.getUTCMonth() + 1) + "/" + d.getUTCDate();
+        })(),
+        designed: runner + human,
+        human, runner,
+        runnerRej: solegenNum(row, ["Runner designs rejected by Design QC"]),
+        humanRej: solegenNum(row, ["Human designs rejected by Design QC"]),
+        released,
+        floor: solegenNum(row, ["Rejected from manufacturing back to design"]),
+        floorRunner: solegenCol(row, ["Floor rejected — runner design", "Floor rejected - runner design"]),
+        floorHuman: solegenCol(row, ["Floor rejected — human design", "Floor rejected - human design"]),
+        stations: String(solegenCol(row, ["Manufacturing rejects by station"]) || ""),
+      };
+    }).filter(Boolean).sort((a, b) => a.day.localeCompare(b.day));
+    if (!daily.length) {
+      sec.appendChild(el(`<div class="empty">The SoleGen Design Metrics tab has no days in this week.</div>`));
+      host.appendChild(sec);
+      return;
+    }
+    const sum = (key) => daily.reduce((s, r) => s + (num(r[key]) || 0), 0);
+    const designed = sum("designed"), runner = sum("runner"), human = sum("human");
+    const runnerRej = sum("runnerRej"), humanRej = sum("humanRej");
+    const released = sum("released"), floor = sum("floor");
+    const split = daily.some((r) => r.floorRunner !== "" && r.floorRunner != null);
+    const floorRunner = split ? daily.reduce((s, r) => s + (num(r.floorRunner) || 0), 0) : null;
+    const floorHuman = split ? daily.reduce((s, r) => s + (num(r.floorHuman) || 0), 0) : null;
+    const stations = {};
+    daily.forEach((r) => String(r.stations || "").split(",").forEach((part) => {
+      const bit = part.trim();
+      if (!bit) return;
+      const cut = bit.lastIndexOf(":");
+      if (cut < 0) return;
+      const name = bit.slice(0, cut).trim();
+      const n = num(bit.slice(cut + 1));
+      if (name && n != null) stations[name] = (stations[name] || 0) + n;
+    }));
+    const stationNote = Object.keys(stations).sort((a, b) => stations[b] - stations[a] || a.localeCompare(b)).map((k) => `${k} ${stations[k]}`).join(" · ");
+    const kpis = [
+      ["n", "Orders designed (sent to Design QC)", solegenFmt(designed), "Runner + human"],
+      ["r", "Designed by SoleGen runner", solegenFmt(runner), solegenPct(runner, designed) + " of orders designed"],
+      ["h", "Designed by human", solegenFmt(human), solegenPct(human, designed) + " of orders designed"],
+      ["r", "Runner designs rejected by Design QC", solegenFmt(runnerRej), solegenPct(runnerRej, runner) + " of runner designs"],
+      ["h", "Human designs rejected by Design QC", solegenFmt(humanRej), solegenPct(humanRej, human) + " of human designs"],
+      ["n", "Floor rejected back to design", solegenFmt(floor), solegenPct(floor, released, 2) + " of " + solegenFmt(released) + " orders released to floor"],
+    ];
+    const kpi = el(`<div class="solegen-kpis"></div>`);
+    kpis.forEach(([tone, label, value, sub]) => {
+      kpi.appendChild(el(`<div class="solegen-kpi ${tone}"><div class="solegen-kpi-label">${esc(label)}</div><div class="solegen-kpi-value">${esc(value)}</div><div class="solegen-kpi-sub">${esc(sub)}</div></div>`));
+    });
+    sec.appendChild(kpi);
+    const labels = daily.map((r) => r.label);
+    const charts = el(`<div class="wbr-charts"></div>`);
+    const card = (title, note, html) => {
+      const c = el(`<div class="wbr-chart-card"></div>`);
+      c.innerHTML = `<div class="wbr-chart-title">${esc(title)}</div>${html}<p class="muted small">${esc(note)}</p>`;
+      return c;
+    };
+    charts.appendChild(card("Orders designed per day – who made the design", "Designs that reached Design QC that day. Weekend work is runner only.", wbrBarChart({
+      labels, stacks: [
+        { name: "SoleGen runner", color: SOLEGEN_RUNNER, values: daily.map((r) => r.runner) },
+        { name: "Human designer", color: SOLEGEN_HUMAN, values: daily.map((r) => r.human) },
+      ],
+    })));
+    charts.appendChild(card("Design QC reject rate per day – % of each group's designs", `Week: runner ${solegenPct(runnerRej, runner)} (${solegenFmt(runnerRej)} / ${solegenFmt(runner)}), human ${solegenPct(humanRej, human)} (${solegenFmt(humanRej)} / ${solegenFmt(human)}).`, wbrBarChart({
+      labels, grouped: true, unit: "%", max: Math.max(25, ...daily.map((r) => Math.max(r.runner ? 100 * r.runnerRej / r.runner : 0, r.human ? 100 * r.humanRej / r.human : 0))),
+      stacks: [
+        { name: "Runner designs rejected %", color: SOLEGEN_RUNNER, values: daily.map((r) => r.runner ? +(100 * r.runnerRej / r.runner).toFixed(1) : null) },
+        { name: "Human designs rejected %", color: SOLEGEN_HUMAN, values: daily.map((r) => r.human ? +(100 * r.humanRej / r.human).toFixed(1) : null) },
+      ],
+    })));
+    charts.appendChild(card("Designs rejected by Design QC per day (count)", "A design rejected twice counts twice.", wbrBarChart({
+      labels, grouped: true, stacks: [
+        { name: "Runner designs rejected", color: SOLEGEN_RUNNER, values: daily.map((r) => r.runnerRej) },
+        { name: "Human designs rejected", color: SOLEGEN_HUMAN, values: daily.map((r) => r.humanRej) },
+      ],
+    })));
+    const floorNote = split
+      ? `${solegenFmt(floor)} this week: ${solegenFmt(floorRunner)} on runner designs, ${solegenFmt(floorHuman)} on human designs.${stationNote ? " " + stationNote + "." : ""}`
+      : `${solegenFmt(floor)} this week.${stationNote ? " " + stationNote + "." : ""}`;
+    charts.appendChild(card("Floor rejections sent back to design per day", floorNote, wbrBarChart({
+      labels,
+      stacks: split ? [
+        { name: "Printed design was runner", color: SOLEGEN_RUNNER, values: daily.map((r) => num(r.floorRunner) || 0) },
+        { name: "Printed design was human", color: SOLEGEN_HUMAN, values: daily.map((r) => num(r.floorHuman) || 0) },
+      ] : [
+        { name: "Floor rejected back to design", color: "#8a8f98", values: daily.map((r) => r.floor) },
+      ],
+    })));
+    sec.appendChild(charts);
+    const reasons = (source.data.solegenReasons || []).map((row) => ({
+      name: String(solegenCol(row, ["Reason", "reason"]) || "").trim(),
+      runner: solegenNum(row, ["Runner", "Runner designs", "runner"]),
+      human: solegenNum(row, ["Human", "Human designs", "human"]),
+    })).filter((r) => r.name).sort((a, b) => (b.runner + b.human) - (a.runner + a.human) || a.name.localeCompare(b.name));
+    const reasonCard = el(`<div class="wbr-chart-card solegen-reasons"></div>`);
+    reasonCard.innerHTML = `<div class="wbr-chart-title">Why Design QC rejected designs – reasons, runner vs human</div>`
+      + (reasons.length ? wbrHBarChart({ rows: reasons, runner: SOLEGEN_RUNNER, human: SOLEGEN_HUMAN }) : `<div class="empty">This night's report has no Design QC reject-reason rows yet.</div>`)
+      + `<p class="muted small">A design can carry several reasons.</p>`;
+    sec.appendChild(reasonCard);
+    const table = el(`<div class="grid-wrap"><table class="grid wbr-table solegen-table"><thead><tr>
+      <th>Day (CT)</th><th class="num">Orders designed</th><th class="num">Designed by human</th><th class="num">% of designed</th>
+      <th class="num">Designed by SoleGen runner</th><th class="num">% of designed</th>
+      <th class="num">Runner designs rejected by Design QC</th><th class="num">% of runner designs</th>
+      <th class="num">Human designs rejected by Design QC</th><th class="num">% of human designs</th>
+      <th class="num">Orders released to floor</th><th class="num">Floor rejected back to design</th><th class="num">% of released</th>
+    </tr></thead><tbody></tbody></table></div>`);
+    const tb = table.querySelector("tbody");
+    const addRow = (r, weekRow) => {
+      tb.appendChild(el(`<tr${weekRow ? ' class="solegen-week"' : ""}>
+        <td class="text">${esc(r.label)}</td>
+        <td class="num">${solegenFmt(r.designed)}</td>
+        <td class="num">${solegenFmt(r.human)}</td>
+        <td class="num">${solegenPct(r.human, r.designed)}</td>
+        <td class="num">${solegenFmt(r.runner)}</td>
+        <td class="num">${solegenPct(r.runner, r.designed)}</td>
+        <td class="num">${solegenFmt(r.runnerRej)}</td>
+        <td class="num">${solegenPct(r.runnerRej, r.runner)}</td>
+        <td class="num">${solegenFmt(r.humanRej)}</td>
+        <td class="num">${solegenPct(r.humanRej, r.human)}</td>
+        <td class="num">${solegenFmt(r.released)}</td>
+        <td class="num">${solegenFmt(r.floor)}</td>
+        <td class="num">${solegenPct(r.floor, r.released, 2)}</td>
+      </tr>`));
+    };
+    daily.forEach((r) => addRow(r, false));
+    addRow({ label: "Week", designed, human, runner, runnerRej, humanRej, released, floor }, true);
+    sec.appendChild(el(`<div class="wbr-section-head"><h3>Day-wise table</h3><span class="legend">Orders designed = designs that reached Design QC that day. Orders released to floor = Design QC approvals.</span></div>`));
+    sec.appendChild(table);
+    host.appendChild(sec);
+  }
+
   function renderWbr() {
     const page = WBR_TEAMS[state.wbrPage] ? state.wbrPage : "wbr-overview";
     const team = WBR_TEAMS[page];
@@ -5725,6 +5968,7 @@
     const dailyLabel = dailyTf === "yesterday" ? "that night's Yesterday row" : "that night's Last 2d";
 
     if (page === "wbr-overview") { renderWbrOverview(host, week, days, latest); return; }
+    if (page === "wbr-design") renderSolegenDesign(host, week, days);
 
     // ── 1. Week at a glance ──
     const kpiSec = el(`<div class="wbr-section"></div>`);

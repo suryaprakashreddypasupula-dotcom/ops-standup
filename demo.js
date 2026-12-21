@@ -317,6 +317,26 @@
   }
   volTab.push(["Sample Clinic A", "Clinical", "10/5/2026", 99, 48, "106.3%", 200, 140, "42.9%"]);
   TABS[`${P} Company Volume Trends`] = volTab;
+  // Made-up SoleGen days. The Design tab reads this the same way it reads the nightly sheet.
+  const solegenHead = ["Day (CT)", "Orders designed → sent to print", "Designed by SoleGen runner", "Designed by human", "Runner designs rejected by Design QC", "Human designs rejected by Design QC", "Rejected from manufacturing back to design", "Floor rejected — runner design", "Floor rejected — human design", "Manufacturing rejects by station", "Rejected back to Foot Model Design", "Runner % of sent to print", "Runner Design QC reject %", "Human Design QC reject %", "Manufacturing reject % of sent to print", "Held (external conflict)", "Sent to print — runner designs"];
+  TABS[`${P} SoleGen Design Metrics`] = [
+    solegenHead,
+    ["Week to date (9/28 → 9/28)", 18, 11, 9, 2, 1, 1, 0, 1, "FINISHING:1", 0, "", "", "", "", 0, 10],
+    ["Last 7d", 70, 48, 40, 8, 6, 3, 1, 2, "FINISHING:2, GLUING:1", 1, "", "", "", "", 0, 40],
+    ["2026-09-28 (Mon)", 18, 11, 9, 2, 1, 1, 0, 1, "FINISHING:1", 0, "", "", "", "", 0, 10],
+    ["2026-09-27 (Sun)", 2, 2, 0, 0, 0, 0, 0, 0, "", 0, "", "", "", "", 0, 2],
+    ["2026-09-26 (Sat)", 1, 1, 0, 0, 0, 0, 0, 0, "", 0, "", "", "", "", 0, 1],
+    ["2026-09-25 (Fri)", 16, 10, 8, 2, 1, 1, 1, 0, "GLUING:1", 0, "", "", "", "", 0, 9],
+    ["2026-09-24 (Thu)", 14, 9, 7, 1, 1, 0, 0, 0, "", 0, "", "", "", "", 0, 8],
+    ["2026-09-23 (Wed)", 15, 8, 9, 2, 2, 1, 0, 1, "FINISHING:1", 1, "", "", "", "", 0, 7],
+    ["2026-09-22 (Tue)", 12, 7, 7, 1, 1, 0, 0, 0, "", 0, "", "", "", "", 0, 6],
+  ];
+  TABS[`${P} SoleGen Design Reasons`] = [
+    ["Reason", "Runner", "Human"],
+    ["Arch height", 4, 1],
+    ["Offload", 1, 3],
+    ["Lateral wall", 2, 1],
+  ];
 
   // The ad-hoc "Rejections by Person by Day" workbook. Same columns the real
   // pivot writes: person, email, station, then the 7 calendar days, then Total.
@@ -347,6 +367,19 @@
       ["SOLEMATE", "Printing", "PRINTING — Not Queued", 1, 0, 0, 0, 1, 0, 0, 0, 0],
     ],
     "Notes": [["ts", "user", "page", "level", "factory", "station_group", "status", "bucket", "po_number", "note"]],
+    "9_28 SoleGen Design Metrics": [
+      ["Day (CT)", "Orders designed → sent to print", "Designed by SoleGen runner", "Designed by human", "Runner designs rejected by Design QC", "Human designs rejected by Design QC", "Rejected from manufacturing back to design", "Floor rejected — runner design", "Floor rejected — human design", "Manufacturing rejects by station"],
+      ["2026-09-25 (Fri)", 16, 10, 8, 2, 1, 1, 1, 0, "GLUING:1"],
+      ["2026-09-24 (Thu)", 14, 9, 7, 1, 1, 0, 0, 0, ""],
+      ["2026-09-23 (Wed)", 15, 8, 9, 2, 2, 1, 0, 1, "FINISHING:1"],
+      ["2026-09-22 (Tue)", 12, 7, 7, 1, 1, 0, 0, 0, ""],
+      ["2026-09-21 (Mon)", 11, 6, 6, 1, 1, 0, 0, 0, ""],
+    ],
+    "9_28 SoleGen Design Reasons": [
+      ["Reason", "Runner", "Human"],
+      ["Arch height", 3, 1],
+      ["Offload", 1, 2],
+    ],
   };
 
   function unq(name) { return name.replace(/^'|'$/g, "").replace(/''/g, "'"); }
