@@ -5627,22 +5627,6 @@
     return steps;
   }
 
-  function wbrStepCheck(step) {
-    const status = step.name.toLowerCase();
-    if (status.includes("not queued")) return "Are the files ready, and when can these jobs enter the queue?";
-    if (status.includes("paused")) return "Why did the printer pause, and when can it restart?";
-    if (status.includes("awaiting collection")) return "Who can collect the prints and move them to the next step?";
-    if (status.includes("post-print qa")) return "Which prints can be released and which need a reprint?";
-    if (status.includes("needs shoes")) return "Are the matching shoes available? If not, when will they arrive?";
-    if (status.includes("awaiting shipment")) return "Are the orders packed for the next pickup?";
-    return {
-      Design: "Which orders need more information, and which are ready for review?",
-      Printing: "Which jobs need intervention before the next handoff?",
-      Production: "What is blocking the oldest jobs, and who can clear them this shift?",
-      Shipping: "Which orders still need packing or labels before pickup?",
-    }[step.owner];
-  }
-
   function wbrStepSnapshot(day, team) {
     return WBR_FACTORIES.map((factory) => {
       const rows = day.data.delinquency.filter((r) => String(r.factory).trim() === factory && WBR_STEP_TEAMS.includes(wbrStepOwner(r)));
@@ -5725,7 +5709,6 @@
         <div class="step-facts">${esc(step.facts)}</div>
         ${note ? `<div class="wbr-step-note"><b>${esc(note[0])}:</b> ${renderNoteHtml(note[1].note)}</div>`
           : `<div class="muted">No delay note recorded for this step or its overdue POs.</div>`}
-        <div><b>Ask the ${esc(step.owner)} lead:</b> ${esc(wbrStepCheck(step))}</div>
       </div>`);
       return info;
     }

@@ -216,7 +216,7 @@ table.grid.wbr-table tbody tr:hover td.wbr-week-col { background: #eef2f7; }
 .step-breakdown summary { color: var(--link); cursor: pointer; padding: 12px 0; font-weight: 600; }
 .step-item { display: grid; grid-template-columns: 22% 1fr; gap: 12px; border-top: 1px solid var(--border-soft); padding: 12px 0; }
 .step-item strong { display: block; color: var(--muted); font-size: 11px; }
-.step-item .step-info { grid-template-columns: 1fr 1.4fr 1.25fr; align-items: start; gap: 16px; }
+.step-item .step-info { grid-template-columns: minmax(0, 0.7fr) minmax(0, 1.4fr); align-items: start; gap: 16px; }
 @media (min-width: 1101px) {
   .wbr-charts.wbr-trends { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
