@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <title>Ops Standup (Insoles)</title>
-  <link rel="stylesheet" href="styles.css?v=51">
+  <link rel="stylesheet" href="styles.css?v=52">
+  <link rel="stylesheet" href="hitl.css?v=2">
 </head>
 <body>
   <header class="topbar">
@@ -60,10 +61,7 @@
       <button class="tab" data-page="afo-completed">AFO Completed</button>
       <button class="tab" data-page="afo-notes">AFO Notes</button>
     </nav>
-    <nav class="tabs" id="tabs-hitl" hidden>
-      <button class="tab active" data-page="hitl-day">Previous day</button>
-      <button class="tab" data-page="hitl-week">Previous week</button>
-    </nav>
+    <nav class="tabs" id="tabs-hitl" hidden></nav>
     <nav class="tabs" id="tabs-wbr" hidden>
       <button class="tab active" data-page="wbr-overview">Overview</button>
       <button class="tab" data-page="wbr-design">Design</button>
@@ -207,7 +205,407 @@
     <section class="page" id="page-afo-authorized" hidden></section>
     <section class="page" id="page-afo-completed" hidden></section>
     <section class="page" id="page-afo-notes" hidden></section>
-    <section class="page" id="page-hitl-day" hidden></section>
+    <section class="page" id="page-hitl-day" hidden>
+<main class="hc-page">
+<div class="hc">
+  <header id="top">
+    <h1>HITL Compliance Team: Daily &amp; Weekly Work</h1>
+  </header>
+  <p class="hc-sub">Work recorded for each person on Medicare compliance cases, by day or by week.</p>
+
+  <section id="work" data-embeddable>
+    <div class="hc">
+      <div class="hc-row">
+        <h2>Work completed by person</h2>
+      </div>
+      <div class="hc-status" id="hc-status" data-draw="status" role="status"><span class="hc-status-text">Loading live data from Hike MCP…</span> <button type="button" class="hc-btn" hidden></button></div>
+      <div class="hc-card">
+        <div class="hc-tabs" role="group" aria-label="Daily or weekly">
+          <button type="button" class="hc-tab" data-mode-btn="daily" aria-pressed="true">Daily</button>
+          <button type="button" class="hc-tab" data-mode-btn="weekly" aria-pressed="false">Weekly</button>
+        </div>
+      </div>
+
+      <div class="hc" data-mode="daily" id="work-daily">
+        <p class="hc-sub">Pick a day to see what each person did. The first view is the latest day with data.</p>
+        <h2>Day</h2>
+        <div class="hc-card"><label class="hc-field"><span>Day</span><select class="dash-select" data-draw="day-select" data-source="work" aria-label="Day"></select></label></div>
+        <p class="hc-lead"><span data-draw="day-name" data-source="work">—</span> (data as of <span data-draw="asof" data-source="work">—</span> CT): <span data-draw="val" data-source="day_tiles" data-field="value" data-where="metric=active">—</span> of <span data-draw="roster-n">—</span> HITL reviewers recorded work, <span data-draw="val" data-source="day_tiles" data-field="value" data-where="metric=actions">—</span> actions on <span data-draw="val" data-source="day_tiles" data-field="value" data-where="metric=distinct">—</span> cases. Clinics posted <span data-draw="val" data-source="day_tiles" data-field="value" data-where="metric=cust">—</span> comments on these cases.</p>
+        <div class="hc-tiles dash-skeleton" id="day-summary" data-draw="tiles" data-calc="day_tiles"></div>
+
+        <h2>HITL reviewers</h2>
+        <div class="hc-card"><label class="hc-field"><span>Lane</span>
+          <select class="dash-select hc-lane" aria-label="Lane">
+            <option value="">All lanes</option><option value="CPO">CPO</option><option value="Non-CPO + Comments">Non-CPO + Comments</option>
+            <option value="Non-CPO">Non-CPO</option><option value="Hybrid + Comments">Hybrid + Comments</option><option value="Lead">Lead</option>
+          </select></label></div>
+        <p class="hc-cap">What each reviewer did on the chosen day. Active (CT) is the first and last recorded action, not hours worked.</p>
+        <div class="hc-tw dash-skeleton">
+          <table class="hc-t" id="day-reviewers" data-source="day_rev" data-row-key="person" data-skip-idle data-empty="No reviewer recorded work on this day.">
+            <thead><tr>
+              <th data-field="name">Person</th><th data-field="lane" data-fmt="lane">Lane</th>
+              <th class="n" data-field="actions" data-fmt="n">Actions</th><th class="n" data-field="cases" data-fmt="n">Cases</th>
+              <th class="n" data-field="comments" data-fmt="n">Comments</th><th class="n" data-field="status" data-fmt="n">Status changes</th>
+              <th class="n" data-field="docs" data-fmt="n">Docs reviewed</th><th class="n" data-field="edits" data-fmt="n">Field edits</th>
+              <th class="n" data-field="errres" data-fmt="n">Error resolutions</th><th class="n" data-field="faxes" data-fmt="n">Faxes sent</th>
+              <th class="n" data-field="flags" data-fmt="n">Flags &amp; holds</th><th class="n" data-field="other" data-fmt="n">Other admin</th>
+              <th data-field="active">Active (CT)</th>
+            </tr></thead>
+            <tbody data-draw="rows"></tbody>
+          </table>
+        </div>
+        <p class="hc-sub" id="day-idle" hidden>No recorded work: <span data-draw="idle" data-calc="day_rev">—</span>.</p>
+
+        <h2>Other staff</h2>
+        <div class="hc-tw dash-skeleton">
+          <table class="hc-t" id="day-other" data-source="day_other" data-row-key="person" data-empty="No other staff recorded work on this day.">
+            <thead><tr>
+              <th data-field="name">Person</th>
+              <th class="n" data-field="actions" data-fmt="n">Actions</th><th class="n" data-field="cases" data-fmt="n">Cases</th>
+              <th class="n" data-field="comments" data-fmt="n">Comments</th><th class="n" data-field="status" data-fmt="n">Status changes</th>
+              <th class="n" data-field="docs" data-fmt="n">Docs reviewed</th><th class="n" data-field="edits" data-fmt="n">Field edits</th>
+              <th class="n" data-field="errres" data-fmt="n">Error resolutions</th><th class="n" data-field="faxes" data-fmt="n">Faxes sent</th>
+              <th class="n" data-field="flags" data-fmt="n">Flags &amp; holds</th><th class="n" data-field="other" data-fmt="n">Other admin</th>
+              <th data-field="active">Active (CT)</th>
+            </tr></thead>
+            <tbody data-draw="rows"></tbody>
+          </table>
+        </div>
+        <p class="hc-cap">Hike and CPO accounts that worked HITL cases but are not on the reviewer roster.</p>
+      </div>
+
+      <div class="hc" data-mode="weekly" id="work-weekly" hidden>
+        <p class="hc-sub">Pick a week to see what each person did. The first view is the current week.</p>
+        <h2>Week</h2>
+        <div class="hc-card"><label class="hc-field"><span>Week (Mon to Sun, CT)</span><select class="dash-select" data-draw="week-select" data-source="work" aria-label="Week"></select></label></div>
+        <p class="hc-lead"><span data-draw="week-name" data-source="work">—</span> (data as of <span data-draw="asof" data-source="work">—</span> CT): <span data-draw="val" data-source="week_tiles" data-field="value" data-where="metric=active">—</span> of <span data-draw="roster-n">—</span> HITL reviewers recorded work, <span data-draw="val" data-source="week_tiles" data-field="value" data-where="metric=actions">—</span> actions on <span data-draw="val" data-source="week_tiles" data-field="value" data-where="metric=distinct">—</span> distinct cases.</p>
+        <div class="hc-tiles dash-skeleton" id="week-summary" data-draw="tiles" data-calc="week_tiles"></div>
+
+        <h2>HITL reviewers this week</h2>
+        <div class="hc-card"><label class="hc-field"><span>Lane</span>
+          <select class="dash-select hc-lane" aria-label="Lane">
+            <option value="">All lanes</option><option value="CPO">CPO</option><option value="Non-CPO + Comments">Non-CPO + Comments</option>
+            <option value="Non-CPO">Non-CPO</option><option value="Hybrid + Comments">Hybrid + Comments</option><option value="Lead">Lead</option>
+          </select></label></div>
+        <p class="hc-cap">What each reviewer did in the chosen week. Distinct cases count each case once for the week.</p>
+        <div class="hc-tw dash-skeleton">
+          <table class="hc-t" id="week-reviewers" data-source="week_rev" data-row-key="person" data-skip-idle data-empty="No reviewer recorded work this week.">
+            <thead><tr>
+              <th data-field="name">Person</th><th data-field="lane" data-fmt="lane">Lane</th>
+              <th class="n" data-field="days" data-fmt="n">Days active</th><th class="n" data-field="dcases" data-fmt="n">Distinct cases</th>
+              <th class="n" data-field="actions" data-fmt="n">Actions</th><th class="n" data-field="apd" data-fmt="d1">Actions per active day</th>
+              <th class="n" data-field="comments" data-fmt="n">Comments</th><th class="n" data-field="status" data-fmt="n">Status changes</th>
+              <th class="n" data-field="docs" data-fmt="n">Docs reviewed</th><th class="n" data-field="edits" data-fmt="n">Field edits</th>
+              <th class="n" data-field="rdays" data-fmt="n">Cases touched (reviewer-days)</th><th class="n" data-field="errres" data-fmt="n">Error resolutions</th>
+              <th class="n" data-field="faxes" data-fmt="n">Faxes sent</th><th class="n" data-field="flags" data-fmt="n">Flags &amp; holds</th>
+              <th class="n" data-field="other" data-fmt="n">Other admin</th><th class="n" data-field="prior" data-fmt="n">Prior week actions</th>
+            </tr></thead>
+            <tbody data-draw="rows"></tbody>
+          </table>
+        </div>
+        <p class="hc-sub" id="week-idle" hidden>No recorded work: <span data-draw="idle" data-calc="week_rev">—</span>.</p>
+
+        <h2>Other staff this week</h2>
+        <div class="hc-tw dash-skeleton">
+          <table class="hc-t" id="week-other" data-source="week_other" data-row-key="person" data-empty="No other staff recorded work this week.">
+            <thead><tr>
+              <th data-field="name">Person</th>
+              <th class="n" data-field="days" data-fmt="n">Days active</th><th class="n" data-field="dcases" data-fmt="n">Distinct cases</th>
+              <th class="n" data-field="actions" data-fmt="n">Actions</th><th class="n" data-field="apd" data-fmt="d1">Actions per active day</th>
+              <th class="n" data-field="comments" data-fmt="n">Comments</th><th class="n" data-field="status" data-fmt="n">Status changes</th>
+              <th class="n" data-field="docs" data-fmt="n">Docs reviewed</th><th class="n" data-field="edits" data-fmt="n">Field edits</th>
+              <th class="n" data-field="rdays" data-fmt="n">Cases touched (reviewer-days)</th><th class="n" data-field="errres" data-fmt="n">Error resolutions</th>
+              <th class="n" data-field="faxes" data-fmt="n">Faxes sent</th><th class="n" data-field="flags" data-fmt="n">Flags &amp; holds</th>
+              <th class="n" data-field="other" data-fmt="n">Other admin</th><th class="n" data-field="prior" data-fmt="n">Prior week actions</th>
+            </tr></thead>
+            <tbody data-draw="rows"></tbody>
+          </table>
+        </div>
+        <p class="hc-cap">Hike and CPO accounts that worked HITL cases but are not on the reviewer roster.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="hc" id="trend" data-embeddable>
+    <h2>Trend by person</h2>
+    <div class="hc-cards">
+      <div class="hc-card">
+        <div class="hc-tabs" role="group" aria-label="Metric">
+          <button type="button" class="hc-tab" data-metric-btn="actions" aria-pressed="true">Actions</button>
+          <button type="button" class="hc-tab" data-metric-btn="cases" aria-pressed="false">Cases</button>
+          <button type="button" class="hc-tab" data-metric-btn="comments" aria-pressed="false">Comments</button>
+          <button type="button" class="hc-tab" data-metric-btn="status" aria-pressed="false">Status changes</button>
+          <button type="button" class="hc-tab" data-metric-btn="docs" aria-pressed="false">Docs reviewed</button>
+          <button type="button" class="hc-tab" data-metric-btn="edits" aria-pressed="false">Field edits</button>
+          <button type="button" class="hc-tab" data-metric-btn="faxes" aria-pressed="false">Faxes sent</button>
+          <button type="button" class="hc-tab" data-metric-btn="flags" aria-pressed="false">Flags &amp; holds</button>
+          <button type="button" class="hc-tab" data-metric-btn="other" aria-pressed="false">Other admin</button>
+        </div>
+      </div>
+      <div class="hc-card"><label class="hc-switch"><input type="checkbox" id="wkend"><span></span>Include weekends</label></div>
+      <div class="hc-card"><label class="hc-switch"><input type="checkbox" id="others"><span></span>Include other staff</label></div>
+    </div>
+    <p class="hc-cap">Recorded work per person, one column per day.</p>
+    <div class="hc-card" id="trend-heatmap" data-embeddable>
+      <div class="hc-legend" aria-hidden="true">Fewer <i style="background: var(--hc-q1)"></i><i style="background: var(--hc-q2)"></i><i style="background: var(--hc-q3)"></i><i style="background: var(--hc-q4)"></i><i style="background: var(--hc-q5)"></i> More</div>
+      <div class="hc-chart hc-heat dash-skeleton" data-draw="heatmap" data-source="trend_grid"></div>
+    </div>
+    <div class="hc-two">
+      <div class="hc-card" id="trend-team" data-embeddable>
+        <p class="hc-sub">Team <span data-draw="metric-word">—</span> per day (reviewers and other staff). The chosen day is highlighted.</p>
+        <div class="hc-chart dash-skeleton" data-draw="team-bars" data-source="trend_team"></div>
+      </div>
+      <div class="hc-card" id="trend-person" data-embeddable>
+        <label class="hc-field"><span>One person over time</span>
+          <select class="dash-select hc-select-inline" id="who" aria-label="One person over time">
+            <option value="samreen.khan">Samreen Khan</option><option value="paila.mohan">Paila Mohan</option>
+            <option value="ankan.dutta">Ankan Dutta</option><option value="vaghdevi.reddy">Vaghdevi Reddy</option>
+            <option value="ys.vidyashree">Ys Vidyashree</option><option value="mariyam.nazeer">Mariyam Nazeer</option>
+            <option value="yakasi.sravani">Yakasi Sravani</option><option value="vineela.karapa">Vineela Karapa</option>
+            <option value="pchaturvedi">Preeti Nayak Chaturvedi</option><option value="sanket.chatterjee">Sanket Chatterjee</option>
+            <option value="siddireddy.prasanna">Siddireddy Prasanna</option><option value="anamika.sharma">Anamika Sharma</option>
+          </select></label>
+        <div class="hc-legend"><span><i class="hc-line" style="border-color: var(--hc-c0)"></i> <span data-draw="person-legend" data-source="trend_person">—</span></span><span><i class="hc-line hc-dash" style="border-color: var(--hc-muted)"></i> Reviewer average</span></div>
+        <div class="hc-chart dash-skeleton" data-draw="person-line" data-source="trend_person"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="hc" id="counts">
+    <h2>What this counts</h2>
+    <p class="hc-sub">Everything here is read from the Hike platform each time the page opens. It counts comments, case status changes, and Admin actions that are saved against a person: documents re-typed or marked not counted, extracted fields edited, faxes sent, Action Required or hold changes, and a few smaller steps (fax steps cancelled, re-checks, tags, routing). Days run midnight to midnight Central. The Hike and Hike Test Account customers are left out. A person with two accounts is shown once, so on the daily view their cases can be counted twice if both accounts touched the same case.</p>
+    <p class="hc-sub">Weeks run Monday to Sunday Central. Weekly Cases are exact distinct cases: a case worked on several days counts once for that week, per person and for the team, so it is lower than adding up the daily case counts. Weekly averages use weekdays with at least 50 recorded actions (this skips holidays) and leave out today while it is still in progress.</p>
+    <div class="hc-note" role="note"><span aria-hidden="true">ⓘ</span><div><b>Not counted</b>Claims, Done marks, manager approvals and escalations live in the HITL Task Queue in Claude, not in the platform, so they do not show here. Work that leaves no record in the platform is also missing. A low number does not always mean low output.</div></div>
+  </section>
+
+  <section class="hc" id="case-time" data-embeddable>
+    <h2>Actions per case and document time</h2>
+    <div class="hc-tw dash-skeleton">
+      <table class="hc-t" id="case-time-team" data-source="apc_team" data-row-key="metric">
+        <thead><tr>
+          <th data-field="label">Metric</th><th class="n" data-field="value" data-fmt="d1" data-red="red">This period</th>
+          <th class="n" data-field="prior" data-fmt="d1">Prior period</th><th data-field="change" data-red="red">Change</th><th class="wrap" data-field="count">Count</th>
+        </tr></thead>
+        <tbody data-draw="rows"></tbody>
+      </table>
+    </div>
+    <p class="hc-cap"><span data-draw="win" data-source="work">—</span>. Live from the Hike platform. Time rows turn red when 20%+ slower than the prior period.</p>
+    <div class="hc-tw dash-skeleton">
+      <table class="hc-t" id="case-time-people" data-source="apc_people" data-row-key="person" data-empty="No reviewers in this lane.">
+        <thead><tr>
+          <th data-field="name">Person</th><th data-field="lane" data-fmt="lane">Lane</th>
+          <th class="n" data-field="actions" data-fmt="n">Actions</th><th class="n" data-field="cases" data-fmt="n">Cases</th>
+          <th class="n" data-field="apc" data-fmt="d1">Actions per case</th><th class="n" data-field="docs" data-fmt="n">Docs first touched</th>
+          <th class="n" data-field="ft" data-fmt="d1">Arrival to first touch (shift min)</th><th class="n" data-field="tat" data-fmt="d1">Arrival to last touch (shift min)</th>
+          <th class="n" data-field="span" data-fmt="d1">First to last touch (clock min)</th>
+        </tr></thead>
+        <tbody data-draw="rows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="hc" id="quality" data-embeddable>
+    <h2>Quality</h2>
+    <div class="hc-tw dash-skeleton">
+      <table class="hc-t" id="quality-scorecard" data-source="q_score" data-row-key="metric">
+        <thead><tr>
+          <th data-field="label">Metric</th><th class="n" data-field="value" data-fmt="pct" data-red="red">This period</th>
+          <th class="n" data-field="prior" data-fmt="pct">Prior period</th><th data-field="change" data-red="red">Change</th><th class="wrap" data-field="count">Count</th>
+        </tr></thead>
+        <tbody data-draw="rows"></tbody>
+      </table>
+    </div>
+    <p class="hc-cap"><span data-draw="win" data-source="work">—</span>. Live from the Hike platform. Red marks 20%+ worse than the prior period.</p>
+
+    <h2>Quality by task</h2>
+    <div class="hc-tw dash-skeleton">
+      <table class="hc-t" id="quality-task" data-source="q_task" data-row-key="task">
+        <thead><tr>
+          <th data-field="task">Task</th><th class="n" data-field="db" data-fmt="pct" data-red="db_red">DB clean rate</th>
+          <th class="n" data-field="db_prior" data-fmt="pct">Prior period</th><th class="n" data-field="ai_graded" data-fmt="c">AI graded</th>
+          <th class="n" data-field="ai_fails" data-fmt="c">AI fails</th><th class="n" data-field="ai_acc" data-fmt="pct" data-red="ai_red">AI accuracy</th>
+        </tr></thead>
+        <tbody data-draw="rows"></tbody>
+      </table>
+    </div>
+    <p class="hc-cap">Database rates for <span data-draw="win" data-source="work">—</span>. AI accuracy: Dec 4–17, 2026 CT, red when 20%+ below the median task.</p>
+
+    <h2>Quality by person</h2>
+    <div class="hc-tw dash-skeleton">
+      <table class="hc-t" id="quality-person" data-source="q_people" data-row-key="person" data-keep-total data-empty="No reviewers in this lane.">
+        <thead><tr>
+          <th data-field="name">Person</th><th data-field="lane" data-fmt="lane">Lane</th>
+          <th class="n" data-field="docs_closed" data-fmt="n">Docs closed</th><th class="n" data-field="doc_err" data-fmt="pct" data-red="doc_err_red">Doc err %</th>
+          <th class="n" data-field="edits" data-fmt="n">Field edits</th><th class="n" data-field="edit_ovr" data-fmt="pct" data-red="edit_ovr_red">Edit ovr %</th>
+          <th class="n" data-field="status_chg" data-fmt="n">Status chg</th><th class="n" data-field="status_rev" data-fmt="pct" data-red="status_rev_red">Status rev %</th>
+          <th class="n" data-field="ai_graded" data-fmt="n">AI graded</th><th class="n" data-field="ai_acc" data-fmt="pct" data-red="ai_acc_red">AI accuracy</th>
+        </tr></thead>
+        <tbody data-draw="rows"></tbody>
+      </table>
+    </div>
+    <p class="hc-cap">Red when 20%+ worse than the person's prior period or the team median.</p>
+  </section>
+
+  <details class="hc-fold" id="ai-fails">
+    <summary>AI-flagged fails</summary>
+    <div class="hc-fold-body">
+      <div class="hc-cards">
+        <div class="hc-card"><label class="hc-field"><span>Reviewer</span>
+          <select class="dash-select" id="ai-rev" aria-label="AI fails reviewer">
+            <option value="">All reviewers</option>
+            <option value="samreen.khan">Samreen Khan</option><option value="paila.mohan">Paila Mohan</option>
+            <option value="ankan.dutta">Ankan Dutta</option><option value="vaghdevi.reddy">Vaghdevi Reddy</option>
+            <option value="ys.vidyashree">Ys Vidyashree</option><option value="mariyam.nazeer">Mariyam Nazeer</option>
+            <option value="yakasi.sravani">Yakasi Sravani</option><option value="vineela.karapa">Vineela Karapa</option>
+            <option value="pchaturvedi">Preeti Nayak Chaturvedi</option><option value="sanket.chatterjee">Sanket Chatterjee</option>
+            <option value="siddireddy.prasanna">Siddireddy Prasanna</option><option value="anamika.sharma">Anamika Sharma</option>
+          </select></label></div>
+        <div class="hc-card"><label class="hc-field"><span>Task type</span>
+          <select class="dash-select" id="ai-task" aria-label="AI fails task type">
+            <option value="">All task types</option>
+            <option>Docs reviewed</option><option>Field edits</option><option>Comments</option><option>Status changes</option>
+            <option>Faxes sent</option><option>Flags &amp; holds</option><option>Other admin</option>
+          </select></label></div>
+      </div>
+      <p class="hc-cap"><span data-draw="val" data-source="counts" data-field="ai_shown" data-row="0">—</span> of <span data-draw="val" data-source="counts" data-field="ai_graded" data-row="0">—</span> graded actions, Dec 4–17, 2026 CT.</p>
+      <div class="hc-tw dash-skeleton">
+        <table class="hc-t" id="ai-fails-table" data-source="ai_fails" data-row-key="id" data-empty="No AI-flagged fails for these filters.">
+          <thead><tr>
+            <th data-field="when">When (CT)</th><th data-field="reviewer">Reviewer</th><th data-field="task">Task</th>
+            <th data-field="patient">Patient</th><th data-field="clinic">Clinic</th><th class="wrap" data-field="why">Why it failed</th>
+          </tr></thead>
+          <tbody data-draw="rows"></tbody>
+        </table>
+      </div>
+    </div>
+  </details>
+
+  <details class="hc-fold" id="db-errors">
+    <summary>DB errors by person</summary>
+    <div class="hc-fold-body">
+      <div class="hc-cards">
+        <div class="hc-card"><label class="hc-field"><span>Reviewer</span>
+          <select class="dash-select" id="db-rev" aria-label="DB errors reviewer">
+            <option value="">All reviewers</option>
+            <option value="samreen.khan">Samreen Khan</option><option value="paila.mohan">Paila Mohan</option>
+            <option value="ankan.dutta">Ankan Dutta</option><option value="vaghdevi.reddy">Vaghdevi Reddy</option>
+            <option value="ys.vidyashree">Ys Vidyashree</option><option value="mariyam.nazeer">Mariyam Nazeer</option>
+            <option value="yakasi.sravani">Yakasi Sravani</option><option value="vineela.karapa">Vineela Karapa</option>
+            <option value="pchaturvedi">Preeti Nayak Chaturvedi</option><option value="sanket.chatterjee">Sanket Chatterjee</option>
+            <option value="siddireddy.prasanna">Siddireddy Prasanna</option><option value="anamika.sharma">Anamika Sharma</option>
+          </select></label></div>
+        <div class="hc-card"><label class="hc-field"><span>Error type</span>
+          <select class="dash-select" id="db-type" aria-label="Error type">
+            <option value="">All errors</option>
+            <option value="0">Doc downstream error</option><option value="1">Overridden field edit</option><option value="2">Reverted status change</option>
+          </select></label></div>
+        <div class="hc-card"><label class="hc-switch"><input type="checkbox" id="db-explain"><span></span>What each error means</label></div>
+      </div>
+      <div class="hc-card" id="db-defs" hidden>
+        <p class="hc-sub"><b>Doc downstream error:</b> Within 1 day after HITL worked the doc, someone had to correct a field, add missed data, or flag a critical error (clinic comments alone are excluded).</p>
+        <p class="hc-sub"><b>Overridden field edit:</b> A reviewer's field edit was changed on the same case and field within 7 days by another person or non-reviewer.</p>
+        <p class="hc-sub"><b>Reverted status change:</b> A reviewer's status move was switched back to the previous status within 72 hours.</p>
+      </div>
+      <p class="hc-cap">Database errors for <span data-draw="win" data-source="work">—</span>, <span data-draw="val" data-source="counts" data-field="db_errors" data-row="0">—</span> errors. Live from the Hike platform. Patient is the case's patient name, so you can search it in Hike.</p>
+      <div class="hc-tw dash-skeleton">
+        <table class="hc-t" id="db-errors-table" data-source="db_errors" data-row-key="id" data-empty="No DB errors for these filters.">
+          <thead><tr>
+            <th data-field="when">When (CT)</th><th data-field="reviewer">Reviewer</th><th data-field="type">Error type</th>
+            <th data-field="patient">Patient</th><th data-field="clinic">Clinic</th><th class="wrap" data-field="details">Details</th>
+          </tr></thead>
+          <tbody data-draw="rows"></tbody>
+        </table>
+      </div>
+    </div>
+  </details>
+
+  <section class="hc" id="follow-up" data-embeddable>
+    <h2>Comment follow-up</h2>
+    <div class="hc-card"><label class="hc-field"><span>Lane</span>
+      <select class="dash-select hc-lane" aria-label="Lane">
+        <option value="">All lanes</option><option value="CPO">CPO</option><option value="Non-CPO + Comments">Non-CPO + Comments</option>
+        <option value="Non-CPO">Non-CPO</option><option value="Hybrid + Comments">Hybrid + Comments</option><option value="Lead">Lead</option>
+      </select></label></div>
+    <p class="hc-cap"><span data-draw="win" data-source="work">—</span>. Generic acknowledgements by the day of the acknowledgement (CT).</p>
+    <div class="hc-tw dash-skeleton">
+      <table class="hc-t" id="follow-up-people" data-source="cf_people" data-row-key="person" data-keep-total data-empty="No generic acknowledgements in this period.">
+        <thead><tr>
+          <th data-field="name">Reviewer</th><th data-field="lane" data-fmt="lane">Lane</th>
+          <th class="n" data-field="generic" data-fmt="c">Generic acks</th><th class="n" data-field="followed" data-fmt="c">Followed up</th>
+          <th class="n" data-field="action_only" data-fmt="c">Action only</th><th class="n" data-field="stopped" data-fmt="c">Stopped &gt;48h</th>
+          <th class="n" data-field="grace" data-fmt="c">In grace &lt;48h</th><th class="n" data-field="pct" data-fmt="pct" data-red="red">Follow-up %</th>
+        </tr></thead>
+        <tbody data-draw="rows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <details class="hc-fold" id="stopped-acks">
+    <summary>Stopped-dead acks (&gt;48h)</summary>
+    <div class="hc-fold-body">
+      <div class="hc-tw dash-skeleton">
+        <table class="hc-t" id="stopped-acks-table" data-source="cf_dead" data-row-key="id" data-empty="No stopped-dead acknowledgements in this period.">
+          <thead><tr>
+            <th data-field="patient">Patient</th><th data-field="date">Date (CT)</th><th data-field="reviewer">Reviewer</th>
+            <th data-field="lane" data-fmt="lane">Lane</th><th class="wrap" data-field="ask">Customer ask</th><th class="wrap" data-field="ack">HITL ack</th>
+          </tr></thead>
+          <tbody data-draw="rows"></tbody>
+        </table>
+      </div>
+      <p class="hc-cap"><span data-draw="val" data-source="counts" data-field="stopped" data-row="0">—</span> generic acknowledgements with no substantive reply and no HITL action after more than 48 hours.</p>
+    </div>
+  </details>
+
+  <details class="hc-fold" id="definitions">
+    <summary>How quality is defined</summary>
+    <div class="hc-fold-body">
+      <div class="hc-tw">
+        <table class="hc-t">
+          <thead><tr><th>Metric</th><th>Definition</th></tr></thead>
+          <tbody>
+            <tr><td>Doc clean rate</td><td class="wrap">Share of documents HITL worked, past the 1-day correction window, with no downstream data miss: no later correction, hard correction, addition, or critical error. Clinic comments alone do not count.</td></tr>
+            <tr><td>Field edit clean rate</td><td class="wrap">Share of reviewer field edits not overridden on the same case and field within 7 days by a different user or a non-reviewer.</td></tr>
+            <tr><td>Status stickiness</td><td class="wrap">Share of reviewer status changes not reverted to the previous status within 72 hours.</td></tr>
+            <tr><td>Fax first-time right</td><td class="wrap">Share of reviewer outbound faxes not resent for the same case and template within 72 hours.</td></tr>
+            <tr><td>Hold/flag precision</td><td class="wrap">Share of manual holds and action-required flags set by reviewers that were not cleared within 2 hours.</td></tr>
+            <tr><td>Manual holds missing resume date</td><td class="wrap">Share of reviewer manual holds saved without a resume date.</td></tr>
+            <tr><td>Doc err %, Edit ovr %, Status rev %</td><td class="wrap">The per-person error side of the first three rates.</td></tr>
+            <tr><td>AI accuracy</td><td class="wrap">Each HITL action on a received document is graded pass or fail on whether HITL validated all data errors properly, across all seven task types. Accuracy is passes divided by actions graded.</td></tr>
+            <tr><td>Docs reviewed (AI)</td><td class="wrap">Pass if the classification and extracted data match the document, with no unresolved conflicts.</td></tr>
+            <tr><td>Field edits (AI)</td><td class="wrap">Pass if the saved value matches the document or clinic input and resolves the error.</td></tr>
+            <tr><td>Comments (AI)</td><td class="wrap">Pass if the comment names the open data gap and gives a clear next step; generic replies fail.</td></tr>
+            <tr><td>Status changes (AI)</td><td class="wrap">Pass if the change matches the current data and document state.</td></tr>
+            <tr><td>Faxes sent (AI)</td><td class="wrap">Pass if the template and message match an actual open gap and are not blank or duplicate.</td></tr>
+            <tr><td>Flags &amp; holds (AI)</td><td class="wrap">Pass if the reason is a real blocker, and manual holds carry a resume date.</td></tr>
+            <tr><td>Other admin (AI)</td><td class="wrap">Pass if the action fits the case state and does not hide an open data error.</td></tr>
+            <tr><td>Windows</td><td class="wrap">Daily view: the 7 days ending on the chosen day, against the 7 days before. Weekly view: the chosen Monday–Sunday week, against the prior week. Days are Central Time. CPO is included; Hike, Hike Test Account and demo customers are left out.</td></tr>
+            <tr><td>Recent days</td><td class="wrap">Override, revert, resend and correction windows may still be open for the latest days, so those rates can still change.</td></tr>
+            <tr><td>Actions per case</td><td class="wrap">Recorded HITL actions (the same actions counted above) divided by distinct cases touched in the period. A case touched on several days counts once.</td></tr>
+            <tr><td>Arrival to first touch</td><td class="wrap">Median shift minutes (weekdays 8 AM to 5 PM CT only) from a document arriving to the first HITL action on its case. This is wait plus pickup, not active work time.</td></tr>
+            <tr><td>Arrival to last touch</td><td class="wrap">Median shift minutes from a document arriving to the last HITL action on its case before the next document arrives. Turnaround, not active work time.</td></tr>
+            <tr><td>First to last touch on doc</td><td class="wrap">Median clock minutes between the first and last HITL action on a document's case. It includes gaps between actions, so it is not active work time.</td></tr>
+            <tr><td>Active time on task</td><td class="wrap">Not recorded. The platform has no task open, claim, or start time for HITL work (Longtail task-queue rows have no claim time), so active handling time cannot be measured.</td></tr>
+            <tr><td>Timing attribution</td><td class="wrap">Document times are credited to the person who first touched the document, by the Central day of that first touch.</td></tr>
+            <tr><td>Comment follow-up</td><td class="wrap">A customer comment is a comment from someone who is not a HITL reviewer, not Hike staff and not the system, on a compliance case. Customer button clicks (cleared action required flag, released manual hold) and short thank-you closings are left out. Hike, Hike Test Account and demo customers are left out.</td></tr>
+            <tr><td>Generic acknowledgement</td><td class="wrap">The first HITL reply after a customer comment, when its whole text is filler such as "Thank you for reaching out, we are looking into your case now", "Thank you for the update", "Acknowledged", "Hike is reviewing", "Placed on manual hold: Case put on hold for Manual Hike review" or "Thank you for the clarification". Each acknowledgement counts once, on its Central day.</td></tr>
+            <tr><td>Followed up</td><td class="wrap">A substantive (non-filler) HITL comment came later on the same case.</td></tr>
+            <tr><td>Action only</td><td class="wrap">No substantive HITL reply came later, but a HITL action or a HITL button-click comment (hold, action required) did.</td></tr>
+            <tr><td>Stopped &gt;48h</td><td class="wrap">Neither a substantive reply nor a HITL action came later, and the acknowledgement is more than 48 hours old.</td></tr>
+            <tr><td>In grace &lt;48h</td><td class="wrap">Neither yet, but the acknowledgement is less than 48 hours old, so it is not counted as stopped.</td></tr>
+            <tr><td>Follow-up %</td><td class="wrap">Followed up divided by Followed up + Action only + Stopped &gt;48h. Acknowledgements still in grace are left out.</td></tr>
+            <tr><td>Lane</td><td class="wrap">CPO: Samreen Khan, Paila Mohan Rao, Ankan Dutta, Vaghdevi Reddy, Ys Vidyashree. Non-CPO + Comments: Mariyam Nazeer Ahmed Agha, Yakasi Sravani, Vineela Karapa. Non-CPO: Preeti Nayak Chaturvedi, Sanket Chatterjee. Hybrid + Comments: Siddireddy Prasanna Kumari. Lead: Anamika Sharma.</td></tr>
+            <tr><td>Error resolutions</td><td class="wrap">Error resolutions (AuditLog updates whose newStateDto carries resolvedFactIds) are counted as HITL actions, in Actions and in the Error resolutions column.</td></tr>
+            <tr><td>Distinct cases vs reviewer-days</td><td class="wrap">Distinct cases counts each case once for the period, per person or for the team, even if it was touched on several days. Cases touched (reviewer-days) adds up each reviewer's daily distinct cases, so a case touched on two days counts twice, and a case touched by two reviewers on the same day counts once for each.</td></tr>
+            <tr><td>Not logged</td><td class="wrap">Read-only "Reviewed / no errors found" checks that save no platform action are not logged in Hike Data, so they are not counted.</td></tr>
+            <tr><td>Targets</td><td class="wrap">Not set.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </details>
+</div>
+</main>
+    </section>
     <section class="page" id="page-hitl-week" hidden></section>
     <section class="page" id="page-wbr-overview" hidden></section>
     <section class="page" id="page-wbr-design" hidden></section>
@@ -233,8 +631,9 @@
   <div class="toast" id="toast" hidden></div>
 
   <script src="config.js?v=1"></script>
-  <script src="demo.js?v=46"></script>
-  <script src="app.js?v=96"></script>
+  <script src="demo.js?v=47"></script>
+  <script src="hitl.js?v=5"></script>
+  <script src="app.js?v=100"></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </body>
 </html>
