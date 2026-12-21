@@ -1092,6 +1092,7 @@
     "Pylon Ticket Volume — Inbound — Clinical",
     "Pylon Ticket Volume — Inbound — Intelligence",
     "Pylon Ticket Volume — Inbound — Marketplace",
+    "Pylon Ticket Volume — Inbound — Consumer",
     "Pylon Ticket Volume — Inbound — Untagged",
   ];
   const PULSE_FACTORIES = ["SOLEFORGE", "SOLEMATE", "ALL"];
@@ -1885,15 +1886,15 @@
     const inboundLine = pylonInboundLine(metric);
     return pylonWaitKind(metric) || (inboundLine ? "inbound:" + inboundLine : "") || pylonVolumeKind(metric);
   }
-  // "Pylon Ticket Volume — Inbound — Clinical" (and Intelligence, Marketplace, Untagged).
+  // "Pylon Ticket Volume — Inbound — Clinical" (and Intelligence, Marketplace, Consumer, Untagged).
   function pylonInboundLine(metric) {
     const m = String(metric || "").replace(/\u2014/g, "-").replace(/\s+/g, " ").trim();
-    const hit = m.match(/^Pylon Ticket Volume - Inbound - (Clinical|Intelligence|Marketplace|Untagged)$/);
+    const hit = m.match(/^Pylon Ticket Volume - Inbound - (Clinical|Intelligence|Marketplace|Consumer|Untagged)$/);
     return hit ? hit[1] : "";
   }
   // Audit `tags` is "; "-joined labels, or "Untagged". The first wanted tag wins, same as the builder.
   function pylonInboundLineOf(ticket) {
-    const names = ["Clinical", "Intelligence", "Marketplace"];
+    const names = ["Clinical", "Intelligence", "Marketplace", "Consumer"];
     const tags = String(ticket.tags == null ? "" : ticket.tags).split(";").map((t) => t.trim().toLowerCase());
     for (const t of tags) {
       const hit = names.find((n) => n.toLowerCase() === t);
@@ -5167,6 +5168,7 @@
         wbrCnt("Volume", "Pylon Ticket Volume — Inbound — Clinical", "pylon"),
         wbrCnt("Volume", "Pylon Ticket Volume — Inbound — Intelligence", "pylon"),
         wbrCnt("Volume", "Pylon Ticket Volume — Inbound — Marketplace", "pylon"),
+        wbrCnt("Volume", "Pylon Ticket Volume — Inbound — Consumer", "pylon"),
         wbrCnt("Volume", "Pylon Ticket Volume — Inbound — Untagged", "pylon"),
         wbrCnt("Volume", "Pylon Ticket Volume — Outbound"),
         { group: "Waiting on SF/Eng", name: "Pylon Waiting on SF/Eng (open count)", kind: "count", weekFallback: "latest", drill: "pylon" },
