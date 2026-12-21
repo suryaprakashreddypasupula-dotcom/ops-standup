@@ -142,6 +142,12 @@ table.grid.wbr-table tbody tr:hover td.wbr-week-col { background: #eef2f7; }
 .wbr-cause-pct { position: relative; text-align: right; color: var(--link); font-weight: 600; font-variant-numeric: tabular-nums; padding-left: 8px; }
 .wbr-cause-pct i { position: absolute; left: 0; top: 50%; height: 6px; margin-top: -3px; background: #dbe6f8; border-radius: 3px; z-index: 0; max-width: calc(100% - 44px); }
 .wbr-cause-cols .wbr-cause-pct { color: var(--muted); font-weight: 700; }
+.wbr-causes-full { background: #fff; border: 1px solid var(--border); border-radius: 14px; }
+.wbr-causes-full .wbr-cause-name { white-space: normal; }
+button.wbr-cause-open { width: 100%; border: 0; background: transparent; font: inherit; text-align: left; cursor: pointer; border-radius: 8px; }
+button.wbr-cause-open:hover { background: var(--hover); }
+.wbr-people-station { margin: 12px 0 6px; font-size: 12px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: #334155; }
+table.wbr-people td.zero { color: #cbd5e1; }
 
 /* Overview: team cards */
 .wbr-teams { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }

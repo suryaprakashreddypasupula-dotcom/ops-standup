@@ -5305,6 +5305,7 @@
         summary: state.summary || [], delinquency: state.delinquency || [], notes: state.notes || [],
         detail: state.detail || [], orders: state.orders || [], quality: state.quality || [],
         pylon: state.pylon || [], holds: state.holds || [], holdCols: state.holdCols || [],
+        people: state.byPerson || [], peopleCols: state.byPersonCols || [],
         solegen: sole.solegen, solegenReasons: sole.solegenReasons,
       };
       state.wbr.cache[pack.id] = entry;
@@ -5316,7 +5317,7 @@
     const names = {
       summary: find("Ops Summary"), del: find("Delinquency by Station"), detail: find("Delinquency Detail"), notes: find(NOTES_TAB),
       ots: find("OTS Report"), tat: find("TAT Report"), quality: find("Quality Detail"), pylon: find("Pylon Metric Audit"),
-      holds: find("On Hold External Detail"),
+      holds: find("On Hold External Detail"), people: find("Prev Day by Person"),
     };
     const wanted = Object.values(names).filter(Boolean);
     const byTab = {};
@@ -5330,10 +5331,12 @@
     let sole = { solegen: [], solegenReasons: [] };
     try { sole = await readSolegenTabs(pack.id, tabs); } catch (_) {}
     const holdTab = parsed("holds");
+    const peopleTab = parsed("people");
     const entry = {
       summary: rows("summary"), delinquency: rows("del"), detail: rows("detail"), notes: rows("notes"),
       orders: ordersBehindSummary(rows("ots"), rows("tat")), quality: rows("quality"), pylon: rows("pylon"),
       holds: holdTab.rows, holdCols: holdTab.cols,
+      people: peopleTab.rows, peopleCols: peopleTab.cols,
       solegen: sole.solegen, solegenReasons: sole.solegenReasons,
     };
     state.wbr.cache[pack.id] = entry;
@@ -6365,6 +6368,176 @@
     host.appendChild(sec);
   }
 
+  const WBR_CAUSE_TITLE = {
+    "Printing Scrap %": "Printing scrap",
+    "Top Cover Scrap %": "Top cover scrap",
+    "Customer Reject (Remake) %": "Customer remakes",
+    "Overall Reject Rate": "Rejects found in-house",
+    "Scrap %": "Scrap",
+    "Rejected back to Foot Model Design %": "Sent back to design",
+  };
+  const WBR_PEOPLE_STATIONS = {
+    "wbr-printing": ["Printing", "Post-print QA"],
+    "wbr-production": ["Gluing", "Finishing", "Quality Control"],
+    "wbr-shipping": ["Shipping"],
+  };
+
+  function wbrCleanReason(s) {
+    const t = String(s || "").trim();
+    const m = t.match(/^(.+?)\s+[—-]\s+\1:\s*(.+)$/);
+    return m ? `${m[1]}: ${m[2]}` : (t || "Unspecified");
+  }
+
+  function wbrQualityRows(latest, days) {
+    let qrows = (latest.data.quality || []).filter((q) => WBR_FACTORIES.includes(String(q.factory || "").trim()) && wbrNorm(q.timeframe) === "last 7d");
+    let causeScope = `Last 7d · ${latest.label} report`;
+    if (!qrows.length) {
+      const seen = new Set();
+      days.forEach((d) => (d.data.quality || []).forEach((q) => {
+        if (!WBR_FACTORIES.includes(String(q.factory || "").trim()) || !isLast2d(q.timeframe)) return;
+        const k = [q.metric, q.po_number || q.order_id, q.side].join("|");
+        if (seen.has(k)) return;
+        seen.add(k);
+        qrows.push(q);
+      }));
+      causeScope = "Daily rows across the week, de-duplicated";
+    }
+    return { qrows, causeScope };
+  }
+
+  function wbrCauseInsole(q) {
+    const pills = [];
+    if (q.side) pills.push(String(q.side));
+    if (q.rejection_reasons) pills.push(String(q.rejection_reasons));
+    const meta = [];
+    if (q.sources) meta.push(`source: ${q.sources}`);
+    if (q.device_type) meta.push(String(q.device_type));
+    if (q.printer_numbers) meta.push(`printer ${q.printer_numbers}`);
+    return {
+      po_number: q.po_number || q.order_id || "", workbench_id: q.workbench_id || "",
+      company_name: q.company_name || "", pills, meta: meta.join(" · "),
+    };
+  }
+
+  function renderWbrCauses(host, latest, days, metrics) {
+    const { qrows, causeScope } = wbrQualityRows(latest, days);
+    const distinct = new Set(qrows.map((q) => [q.po_number || q.order_id, q.side].join("|")));
+    const total = distinct.size;
+    const wanted = new Set(metrics);
+    const byMetric = new Map();
+    qrows.forEach((q) => {
+      const m = String(q.metric || "").trim();
+      if (!wanted.has(m)) return;
+      const r = wbrCleanReason(q.rejection_reasons);
+      if (!byMetric.has(m)) byMetric.set(m, new Map());
+      const mm = byMetric.get(m);
+      if (!mm.has(r)) mm.set(r, []);
+      mm.get(r).push(q);
+    });
+    const sec = el(`<div class="wbr-section"></div>`);
+    const box = el(`<div class="wbr-causes wbr-causes-full"></div>`);
+    let html = `<div class="wbr-causes-head">What caused the scrap</div><div class="muted small">Both facilities · ${esc(causeScope)} · ${total} distinct rejected insole${total === 1 ? "" : "s"}. Click a reason to open the insoles.</div>`;
+    if (!total || !byMetric.size) html += `<div class="empty">No Quality Detail rows for this team this week.</div>`;
+    else html += `<div class="wbr-cause wbr-cause-cols"><span class="wbr-cause-name">Reason</span><span class="wbr-cause-count">Insoles</span><span class="wbr-cause-pct">Share of rejects</span></div>`;
+    metrics.forEach((m) => {
+      const mm = byMetric.get(m);
+      if (!mm) return;
+      const top = Array.from(mm.entries()).sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
+      html += `<div class="wbr-cause-group">${esc(WBR_CAUSE_TITLE[m] || m)}</div>` + top.map(([r, rows]) => {
+        const share = total ? (rows.length / total) * 100 : 0;
+        return `<button type="button" class="wbr-cause wbr-cause-open" data-metric="${esc(m)}" data-reason="${esc(r)}"><span class="wbr-cause-name">${esc(r)}</span><span class="wbr-cause-count">${rows.length}</span><span class="wbr-cause-pct"><i style="width:${Math.min(100, share * 3).toFixed(0)}%"></i>${esc(wbrFmtNum(share, "pct"))}%</span></button>`;
+      }).join("");
+    });
+    box.innerHTML = html;
+    box.querySelectorAll(".wbr-cause-open").forEach((btn) => {
+      btn.onclick = () => {
+        const rows = (byMetric.get(btn.dataset.metric) || new Map()).get(btn.dataset.reason) || [];
+        openWbrDrawer(btn.dataset.reason, `${WBR_CAUSE_TITLE[btn.dataset.metric] || btn.dataset.metric} · ${causeScope}: ${rows.length} insole${rows.length === 1 ? "" : "s"}`, rows.map(wbrCauseInsole), "insole");
+      };
+    });
+    sec.appendChild(box);
+    host.appendChild(sec);
+  }
+
+  function wbrPersonStation(station) {
+    const s = String(station || "").trim().toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ");
+    if (s === "printing" || s === "print") return "Printing";
+    if (s === "post print qa" || s === "postprint qa") return "Post-print QA";
+    if (s === "gluing" || s === "needs gluing") return "Gluing";
+    if (s === "finishing" || s === "needs finishing") return "Finishing";
+    if (s === "qc" || s === "quality control" || s === "needs quality control") return "Quality Control";
+    if (s === "shipping" || s === "needs shipping" || s === "needs shipping internal") return "Shipping";
+    return "";
+  }
+
+  function wbrWeekPersonCols(week, cols) {
+    return dateColumns(cols).filter((col) => {
+      const md = monthDay(col);
+      if (!md) return false;
+      let year = week.start.getUTCFullYear();
+      let dt = Date.UTC(year, md.month - 1, md.day);
+      if (dt < week.start.getTime() - 180 * 864e5) dt = Date.UTC(year + 1, md.month - 1, md.day);
+      if (dt > week.end.getTime() + 180 * 864e5) dt = Date.UTC(year - 1, md.month - 1, md.day);
+      return dt >= week.start.getTime() && dt <= week.end.getTime();
+    });
+  }
+
+  function renderWbrPeople(host, week, latest, page) {
+    const stations = WBR_PEOPLE_STATIONS[page] || [];
+    const cols = latest.data.peopleCols || [];
+    const dayCols = wbrWeekPersonCols(week, cols);
+    const grouped = new Map();
+    (latest.data.people || []).forEach((row) => {
+      const station = wbrPersonStation(row.station);
+      if (!stations.includes(station)) return;
+      const who = String(row.completed_by || "").trim();
+      if (!who || isHiddenPerson(who)) return;
+      const facility = station === "Printing" ? String(row.facility || row.factory || "").trim() : "";
+      const key = [station, facility, mailboxOwner(who) || who.toLowerCase()].join("\n");
+      let person = grouped.get(key);
+      if (!person) {
+        person = { station, facility, who, name: displayName(who), days: dayCols.map(() => 0) };
+        grouped.set(key, person);
+      }
+      dayCols.forEach((col, i) => { person.days[i] += parseThroughput(row[col]).qty; });
+    });
+    const people = [...grouped.values()].map((p) => {
+      p.total = p.days.reduce((s, n) => s + n, 0);
+      p.worked = p.days.filter((n) => n > 0).length;
+      return p;
+    }).filter((p) => p.total > 0);
+    const sec = el(`<div class="wbr-section"></div>`);
+    const noun = page === "wbr-shipping" ? "orders" : "insoles";
+    sec.appendChild(el(`<div class="wbr-section-head"><h3>People performance</h3><span class="legend">${esc(stations.join(", "))} · ${esc(noun)} from Prev Day by Person on the ${esc(latest.label)} report · week of ${esc(wbrWeekRange(week))}</span></div>`));
+    if (!dayCols.length || !people.length) {
+      sec.appendChild(el(`<div class="empty">No Prev Day by Person counts for this team this week.</div>`));
+      host.appendChild(sec);
+      return;
+    }
+    stations.forEach((station) => {
+      const rows = people.filter((p) => p.station === station).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
+      if (!rows.length) return;
+      const teamTotal = rows.reduce((s, p) => s + p.total, 0);
+      sec.appendChild(el(`<div class="wbr-people-station">${esc(station)} · ${teamTotal} ${noun}</div>`));
+      const showFac = rows.some((p) => p.facility);
+      const wrap = el(`<div class="grid-wrap"></div>`);
+      const table = el(`<table class="grid wbr-table wbr-people"><thead><tr><th>Person</th>${showFac ? "<th>Facility</th>" : ""}<th class="num">Week</th><th class="num">Days</th>${dayCols.map((c) => `<th class="num">${esc(dateLabel(c))}</th>`).join("")}</tr></thead><tbody></tbody></table>`);
+      const tb = table.querySelector("tbody");
+      rows.forEach((p) => {
+        const tr = document.createElement("tr");
+        tr.appendChild(el(`<td class="text">${esc(p.name)}</td>`));
+        if (showFac) tr.appendChild(el(`<td class="text">${esc(p.facility || "—")}</td>`));
+        tr.appendChild(el(`<td class="num">${p.total}</td>`));
+        tr.appendChild(el(`<td class="num">${p.worked}</td>`));
+        p.days.forEach((n) => tr.appendChild(el(`<td class="num${n ? "" : " zero"}">${n || "—"}</td>`)));
+        tb.appendChild(tr);
+      });
+      wrap.appendChild(table);
+      sec.appendChild(wrap);
+    });
+    host.appendChild(sec);
+  }
+
   function renderWbr() {
     const page = WBR_TEAMS[state.wbrPage] ? state.wbrPage : "wbr-overview";
     const team = WBR_TEAMS[page];
@@ -6404,7 +6577,7 @@
     const days = week.packs.map((p) => ({
       pack: p,
       label: wbrDayLabel(p),
-      data: state.wbr.cache[p.id] || { summary: [], delinquency: [], detail: [], orders: [], quality: [], pylon: [], holds: [], holdCols: [] },
+      data: state.wbr.cache[p.id] || { summary: [], delinquency: [], detail: [], orders: [], quality: [], pylon: [], holds: [], holdCols: [], people: [], peopleCols: [] },
     }));
     const latest = days[days.length - 1];
     const dailyVals = (fac, metric) => days.map((d) => wbrSummaryVal(d.data.summary, fac, metric, dailyTf));
@@ -6445,6 +6618,10 @@
     });
     kpiSec.appendChild(kpiGrid);
     host.appendChild(kpiSec);
+
+    if (page === "wbr-printing") renderWbrCauses(host, latest, days, ["Printing Scrap %"]);
+    if (page === "wbr-production") renderWbrCauses(host, latest, days, ["Top Cover Scrap %", "Overall Reject Rate"]);
+    if (page === "wbr-printing" || page === "wbr-production" || page === "wbr-shipping") renderWbrPeople(host, week, latest, page);
 
     // ── 2. Day by day per facility ──
     factories.forEach((fac) => {
