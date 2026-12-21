@@ -234,6 +234,26 @@ table.grid.wbr-table tbody tr:hover td.wbr-week-col { background: #eef2f7; }
   .step-pair b { font-size: 11px; }
 }
 
+/* Customer Support: manual holds for the week's business days, then the latest full list. */
+.wbr-holds { margin-top: 18px; }
+.wbr-hold-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 12px 0 16px; }
+.wbr-hold-kpi { background: #f8fafc; border-radius: 10px; padding: 12px 14px; }
+.wbr-hold-kpi b { display: block; font-size: 28px; letter-spacing: -.03em; color: #0f172a; font-variant-numeric: tabular-nums; }
+.wbr-hold-kpi span { color: var(--muted); font-size: 12px; }
+.wbr-hold-split { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); gap: 14px; margin-bottom: 14px; }
+.wbr-hold-card { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; }
+.wbr-hold-card h4 { margin: 0 0 8px; font-size: 13px; color: var(--accent); }
+.wbr-hold-card table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.wbr-hold-card th, .wbr-hold-card td { text-align: left; padding: 6px 4px; border-top: 1px solid var(--border-soft); vertical-align: top; }
+.wbr-hold-card td.num, .wbr-hold-card th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.wbr-hold-card button { background: none; border: 0; color: var(--link); font: inherit; font-weight: 650; text-align: left; padding: 0; cursor: pointer; }
+.wbr-hold-card button:hover { text-decoration: underline; }
+.wbr-hold-note { margin: 0 0 10px; }
+.wbr-hold-full { margin-top: 8px; }
+@media (max-width: 800px) {
+  .wbr-hold-kpis, .wbr-hold-split { grid-template-columns: minmax(0, 1fr); }
+}
+
 /* Overview: charts */
 .wbr-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 18px; }
 .wbr-chart-card { background: #fff; border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px 10px; }

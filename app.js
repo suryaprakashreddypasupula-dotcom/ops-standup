@@ -5154,7 +5154,7 @@
     },
     "wbr-cs": {
       label: "Customer Support",
-      intro: "Pylon tickets. Volume by line, first-response time, and what is waiting on SF/Eng. Daily = that night's \"Yesterday\" row.",
+      intro: "Pylon tickets, then manual On Hold External. Volume by line, first-response time, and what is waiting on SF/Eng. Daily = that night's \"Yesterday\" row.",
       factories: ["ALL"],
       dailyTf: "yesterday",
       kpis: [
@@ -5255,7 +5255,8 @@
       const entry = {
         summary: state.summary || [], delinquency: state.delinquency || [], notes: state.notes || [],
         detail: state.detail || [], orders: state.orders || [], quality: state.quality || [],
-        pylon: state.pylon || [], solegen: sole.solegen, solegenReasons: sole.solegenReasons,
+        pylon: state.pylon || [], holds: state.holds || [], holdCols: state.holdCols || [],
+        solegen: sole.solegen, solegenReasons: sole.solegenReasons,
       };
       state.wbr.cache[pack.id] = entry;
       return entry;
@@ -5266,6 +5267,7 @@
     const names = {
       summary: find("Ops Summary"), del: find("Delinquency by Station"), detail: find("Delinquency Detail"), notes: find(NOTES_TAB),
       ots: find("OTS Report"), tat: find("TAT Report"), quality: find("Quality Detail"), pylon: find("Pylon Metric Audit"),
+      holds: find("On Hold External Detail"),
     };
     const wanted = Object.values(names).filter(Boolean);
     const byTab = {};
@@ -5274,12 +5276,15 @@
       const batch = await api(`${SHEETS_API}/${pack.id}/values:batchGet?${ranges}&valueRenderOption=FORMATTED_VALUE`);
       (batch.valueRanges || []).forEach((vr, i) => { byTab[wanted[i]] = vr.values || []; });
     }
-    const rows = (key) => (names[key] ? toObjects(byTab[names[key]] || [], names[key]).rows : []);
+    const parsed = (key) => (names[key] ? toObjects(byTab[names[key]] || [], names[key]) : { cols: [], rows: [] });
+    const rows = (key) => parsed(key).rows;
     let sole = { solegen: [], solegenReasons: [] };
     try { sole = await readSolegenTabs(pack.id, tabs); } catch (_) {}
+    const holdTab = parsed("holds");
     const entry = {
       summary: rows("summary"), delinquency: rows("del"), detail: rows("detail"), notes: rows("notes"),
       orders: ordersBehindSummary(rows("ots"), rows("tat")), quality: rows("quality"), pylon: rows("pylon"),
+      holds: holdTab.rows, holdCols: holdTab.cols,
       solegen: sole.solegen, solegenReasons: sole.solegenReasons,
     };
     state.wbr.cache[pack.id] = entry;
@@ -6126,6 +6131,191 @@
     host.appendChild(sec);
   }
 
+  function holdPlacedDate(value) {
+    const s = String(value || "").trim();
+    let m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+    m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
+    if (!m) return null;
+    let y = Number(m[3]);
+    if (y < 100) y += 2000;
+    return new Date(Date.UTC(y, Number(m[1]) - 1, Number(m[2])));
+  }
+  function holdPo(row) { return String(row["PO Number"] || "").trim(); }
+  function holdText(row, col, blank) {
+    const text = String(row[col] || "").trim();
+    return text || blank;
+  }
+  // One row per PO. A hold that is still open on a later night replaces the earlier copy.
+  function wbrManualHoldUnion(days) {
+    const byPo = new Map();
+    days.forEach((day) => {
+      (day.data.holds || []).forEach((row) => {
+        if (!isManualHold(row)) return;
+        const po = holdPo(row);
+        const key = po || `${day.pack.id}:${row._row}`;
+        byPo.set(key, { row, day });
+      });
+    });
+    return Array.from(byPo.values());
+  }
+  function wbrHoldPattern(rows, col, blank) {
+    const groups = new Map();
+    rows.forEach((item) => {
+      const name = holdText(item.row, col, blank);
+      if (!groups.has(name)) groups.set(name, []);
+      groups.get(name).push(item);
+    });
+    return Array.from(groups.entries())
+      .map(([name, items]) => ({ name, items, count: items.length }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  }
+  function renderWbrHolds(host, week, days) {
+    const sec = el(`<section class="wbr-section wbr-holds"></section>`);
+    const last = days[days.length - 1];
+    const friday = days.find((d) => (d.pack.covered || d.pack.date) && (d.pack.covered || d.pack.date).getUTCDay() === 5) || null;
+    const fullDay = friday || last;
+    const weekEnd = last.pack.covered || last.pack.date;
+    const windowEnd = weekEnd && weekEnd.getTime() < addDays(week.start, 4).getTime() ? weekEnd : addDays(week.start, 4);
+    const inWindow = (row) => {
+      const placed = holdPlacedDate(row["Hold Placed On"]);
+      if (!placed || !week.start || !windowEnd) return false;
+      const dow = placed.getUTCDay();
+      return dow >= 1 && dow <= 5 && placed.getTime() >= week.start.getTime() && placed.getTime() <= windowEnd.getTime();
+    };
+    const union = wbrManualHoldUnion(days);
+    const missingDate = union.filter((item) => !holdPlacedDate(item.row["Hold Placed On"]));
+    const weekHolds = union.filter((item) => inWindow(item.row))
+      .sort((a, b) => holdText(a.row, "Clinician", "").localeCompare(holdText(b.row, "Clinician", "")) || holdPo(a.row).localeCompare(holdPo(b.row)));
+    const clinicians = wbrHoldPattern(weekHolds, "Clinician", "No clinician recorded");
+    const reasons = wbrHoldPattern(weekHolds, "Hold Reason", "No reason recorded");
+    const top = clinicians[0];
+    const range = `${wbrDayLabel({ covered: week.start })} – ${wbrDayLabel({ covered: windowEnd })}`;
+    const fullRows = fullDay.data.holds || [];
+    const fullManual = fullRows.filter(isManualHold).length;
+    const fullOther = fullRows.length - fullManual;
+    const weekend = fullRows.filter((row) => {
+      const placed = holdPlacedDate(row["Hold Placed On"]);
+      return isManualHold(row) && placed && placed.getTime() > windowEnd.getTime();
+    }).length;
+
+    sec.appendChild(el(`<div class="wbr-section-head"><div><h3>On Hold External · manual holds placed this week</h3>
+      <div class="muted">Manual holds only. Each PO is counted once, even if it stayed on hold across several nightly reports. Auth Flip holds are not in these counts. Business days: ${esc(range)}.</div></div></div>`));
+    if (!days.some((d) => (d.data.holdCols || []).length)) {
+      sec.appendChild(el(`<div class="empty">No On Hold External Detail tab on this week's reports.</div>`));
+      host.appendChild(sec);
+      return;
+    }
+    const kpis = el(`<div class="wbr-hold-kpis"></div>`);
+    kpis.appendChild(el(`<div class="wbr-hold-kpi"><b>${weekHolds.length}</b><span>Manual holds placed in these business days</span></div>`));
+    kpis.appendChild(el(`<div class="wbr-hold-kpi"><b>${clinicians.length}</b><span>Clinicians with a manual hold this week</span></div>`));
+    kpis.appendChild(el(`<div class="wbr-hold-kpi"><b>${reasons.length}</b><span>Distinct hold reasons this week</span></div>`));
+    sec.appendChild(kpis);
+    if (top && weekHolds.length) {
+      sec.appendChild(el(`<p class="wbr-hold-note">${esc(top.name)} had the most manual holds placed this week: ${top.count} of ${weekHolds.length}.</p>`));
+    } else {
+      sec.appendChild(el(`<p class="wbr-hold-note muted">No manual hold was placed on these business days.</p>`));
+    }
+    if (missingDate.length) {
+      sec.appendChild(el(`<p class="muted small">${missingDate.length} manual hold${missingDate.length === 1 ? "" : "s"} had no Hold Placed On date, so ${missingDate.length === 1 ? "it is" : "they are"} not in the week count.</p>`));
+    }
+
+    const split = el(`<div class="wbr-hold-split"></div>`);
+    const listHost = el(`<div class="wbr-hold-list"></div>`);
+    let filter = null;
+    const paintList = () => {
+      const shown = !filter ? weekHolds : weekHolds.filter((item) => holdText(item.row, filter.col, filter.blank) === filter.name);
+      listHost.replaceChildren();
+      const title = filter ? `${filter.name} · ${shown.length}` : `All ${shown.length} manual hold${shown.length === 1 ? "" : "s"} placed this week`;
+      listHost.appendChild(el(`<div class="wbr-section-head"><h4>${esc(title)}</h4>${filter ? `<button type="button" class="linklike">Show all</button>` : ""}</div>`));
+      const clear = listHost.querySelector("button");
+      if (clear) clear.onclick = () => { filter = null; paintList(); };
+      if (!shown.length) {
+        listHost.appendChild(el(`<div class="empty">No manual holds in this group.</div>`));
+        return;
+      }
+      const wrap = el(`<div class="grid-wrap"></div>`);
+      const table = el(`<table class="grid"><thead><tr><th>PO</th><th>Clinician</th><th>Company</th><th>Hold Reason</th><th>Hold Placed On</th><th class="num">Days On Hold</th><th>Held From</th><th>Last seen</th></tr></thead><tbody></tbody></table>`);
+      const tb = table.querySelector("tbody");
+      shown.forEach((item) => {
+        const tr = document.createElement("tr");
+        const po = holdPo(item.row);
+        tr.appendChild(el(`<td>${esc(po)}</td>`));
+        tr.appendChild(el(`<td>${esc(holdText(item.row, "Clinician", "No clinician recorded"))}</td>`));
+        tr.appendChild(el(`<td>${esc(holdText(item.row, "Company", ""))}</td>`));
+        tr.appendChild(el(`<td class="text">${esc(holdText(item.row, "Hold Reason", "No reason recorded"))}</td>`));
+        tr.appendChild(el(`<td>${esc(String(item.row["Hold Placed On"] || ""))}</td>`));
+        tr.appendChild(el(`<td class="num">${esc(String(item.row["Days On Hold"] ?? ""))}</td>`));
+        tr.appendChild(el(`<td>${esc(String(item.row["Held From"] || ""))}</td>`));
+        tr.appendChild(el(`<td>${esc(item.day.label)}</td>`));
+        tb.appendChild(tr);
+      });
+      wrap.appendChild(table);
+      listHost.appendChild(wrap);
+    };
+    const patternCard = (title, col, blank, groups) => {
+      const card = el(`<div class="wbr-hold-card"><h4>${esc(title)}</h4></div>`);
+      if (!groups.length) {
+        card.appendChild(el(`<p class="muted small">None this week.</p>`));
+        return card;
+      }
+      const table = el(`<table><thead><tr><th>${esc(title)}</th><th class="num">Holds</th><th class="num">Share</th></tr></thead><tbody></tbody></table>`);
+      const tb = table.querySelector("tbody");
+      groups.forEach((group) => {
+        const tr = document.createElement("tr");
+        const name = el(`<td></td>`);
+        const button = el(`<button type="button">${esc(group.name)}</button>`);
+        button.onclick = () => { filter = { col, blank, name: group.name }; paintList(); listHost.scrollIntoView({ block: "nearest" }); };
+        name.appendChild(button);
+        tr.appendChild(name);
+        tr.appendChild(el(`<td class="num">${group.count}</td>`));
+        tr.appendChild(el(`<td class="num">${weekHolds.length ? Math.round(100 * group.count / weekHolds.length) : 0}%</td>`));
+        tb.appendChild(tr);
+      });
+      card.appendChild(table);
+      return card;
+    };
+    split.appendChild(patternCard("Clinician", "Clinician", "No clinician recorded", clinicians));
+    split.appendChild(patternCard("Hold Reason", "Hold Reason", "No reason recorded", reasons));
+    sec.appendChild(split);
+    paintList();
+    sec.appendChild(listHost);
+
+    const full = el(`<div class="wbr-hold-full"></div>`);
+    const fullLabel = friday
+      ? `Friday ${fullDay.label} · full On Hold External list, as reported`
+      : `${fullDay.label} · full On Hold External list, as reported. The Friday report is not in yet.`;
+    full.appendChild(el(`<div class="wbr-section-head"><div><h3>${esc(fullLabel)}</h3>
+      <div class="muted">Copied from that night's On Hold External Detail tab. ${fullRows.length} hold${fullRows.length === 1 ? "" : "s"}: ${fullManual} manual, ${fullOther} Auth Flip. This list is every hold still open on that report, including holds placed before this week.</div></div></div>`));
+    if (weekend) {
+      full.appendChild(el(`<p class="muted small">${weekend} manual hold${weekend === 1 ? "" : "s"} on this list ${weekend === 1 ? "was" : "were"} placed after ${esc(wbrDayLabel({ covered: windowEnd }))}. The Monday report is built after the weekend, so those holds are on the full list and outside this week's business-day count.</p>`));
+    }
+    if (!(fullDay.data.holdCols || []).length) {
+      full.appendChild(el(`<div class="empty">That night has no On Hold External Detail tab.</div>`));
+    } else if (!fullRows.length) {
+      full.appendChild(el(`<div class="empty">That night's On Hold External Detail tab has no rows.</div>`));
+    } else {
+      const cols = fullDay.data.holdCols.filter((c) => !isNoteHeader(c));
+      const wrap = el(`<div class="grid-wrap"></div>`);
+      const table = el(`<table class="grid"><thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody></tbody></table>`);
+      const tb = table.querySelector("tbody");
+      fullRows.forEach((row) => {
+        const tr = document.createElement("tr");
+        cols.forEach((c) => {
+          const td = document.createElement("td");
+          td.textContent = row[c] == null ? "" : String(row[c]);
+          if (c === "Days On Hold") td.className = "num";
+          tr.appendChild(td);
+        });
+        tb.appendChild(tr);
+      });
+      wrap.appendChild(table);
+      full.appendChild(wrap);
+    }
+    sec.appendChild(full);
+    host.appendChild(sec);
+  }
+
   function renderWbr() {
     const page = WBR_TEAMS[state.wbrPage] ? state.wbrPage : "wbr-overview";
     const team = WBR_TEAMS[page];
@@ -6165,7 +6355,7 @@
     const days = week.packs.map((p) => ({
       pack: p,
       label: wbrDayLabel(p),
-      data: state.wbr.cache[p.id] || { summary: [], delinquency: [], detail: [], orders: [], quality: [], pylon: [] },
+      data: state.wbr.cache[p.id] || { summary: [], delinquency: [], detail: [], orders: [], quality: [], pylon: [], holds: [], holdCols: [] },
     }));
     const latest = days[days.length - 1];
     const dailyVals = (fac, metric) => days.map((d) => wbrSummaryVal(d.data.summary, fac, metric, dailyTf));
@@ -6283,6 +6473,8 @@
       host.appendChild(sec);
     });
 
+    // Customer Support has no station backlog. Manual holds are the rest of that tab.
+    if (page === "wbr-cs") renderWbrHolds(host, week, days);
     // ── 3. Backlog by station (skipped when the team has no stations) ──
     if (team.delinquency && team.delinquency.length === 0) return;
     const groups = team.delinquency; // null = every station
