@@ -143,11 +143,22 @@ table.grid.wbr-table tbody tr:hover td.wbr-week-col { background: #eef2f7; }
 .wbr-cause-pct i { position: absolute; left: 0; top: 50%; height: 6px; margin-top: -3px; background: #dbe6f8; border-radius: 3px; z-index: 0; max-width: calc(100% - 44px); }
 .wbr-cause-cols .wbr-cause-pct { color: var(--muted); font-weight: 700; }
 .wbr-causes-full { background: #fff; border: 1px solid var(--border); border-radius: 14px; }
-.wbr-causes-full .wbr-cause-name { white-space: normal; }
+.wbr-causes-full .wbr-cause-name { white-space: normal; overflow: visible; text-overflow: unset; }
+.wbr-causes-toggle {
+  display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; width: 100%;
+  border: 0; background: transparent; font: inherit; text-align: left; cursor: pointer; padding: 0;
+}
+.wbr-causes-toggle .wbr-causes-head { grid-column: 1; }
+.wbr-causes-toggle .muted { grid-column: 1; }
+.wbr-causes-chevron { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-size: 12px; font-weight: 700; color: var(--link); }
+.wbr-causes-scope { margin: 10px 0 0; }
 button.wbr-cause-open { width: 100%; border: 0; background: transparent; font: inherit; text-align: left; cursor: pointer; border-radius: 8px; }
-button.wbr-cause-open:hover { background: var(--hover); }
-.wbr-people-station { margin: 12px 0 6px; font-size: 12px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: #334155; }
-table.wbr-people td.zero { color: #cbd5e1; }
+button.wbr-cause-open:hover, button.wbr-cause-open.open { background: var(--hover); }
+.wbr-cause-insoles { margin: 0 0 8px 8px; padding: 8px 10px; border-left: 2px solid var(--border); }
+.wbr-cause-insole { padding: 6px 0; border-bottom: 1px solid var(--border-soft); }
+.wbr-cause-insole:last-child { border-bottom: 0; }
+.wbr-cause-insole-po { font-weight: 700; }
+.wbr-cause-more { margin: 6px 0 4px; }
 
 /* Overview: team cards */
 .wbr-teams { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
@@ -678,9 +689,9 @@ table.grid td.notecell { vertical-align: top; }
 #page-people .target-fill:only-child { border-radius: 5px; }
 #page-people .target-fill.met { background: #1b7f4a; }
 #page-people .target-fill.short { background: #c2410c; }
-#page-people .target-legend { margin: 0 0 8px; }
-#page-people .target-key { display: inline-flex; align-items: center; gap: 6px; margin: 0 14px 4px 0; font-size: 13px; }
-#page-people .swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+#page-people .target-legend, .chart-card .target-legend { margin: 0 0 8px; }
+#page-people .target-key, .chart-card .target-key { display: inline-flex; align-items: center; gap: 6px; margin: 0 14px 4px 0; font-size: 13px; }
+#page-people .swatch, .chart-card .swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
 .trend-base { stroke: var(--border); stroke-width: 1; }
 .bar-up { fill: #1b7f4a; }
 .bar-down, .bar-flat { fill: #305496; }

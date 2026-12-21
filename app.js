@@ -87,6 +87,10 @@
       error: "",
       weekKey: "",
       cache: {},
+      person: null,
+      causesOpen: false,
+      causeAll: {},
+      causeOpen: "",
     },
     afo: {
       loaded: false, loading: false, error: "",
@@ -5350,6 +5354,8 @@
     state.wbr.weekKey = week.key;
     state.wbr.loading = true;
     state.wbr.error = "";
+    state.wbr.person = null;
+    state.wbr.causeOpen = "";
     renderWbr();
     try {
       await Promise.all(week.packs.map((p) => fetchWbrPack(p)));
@@ -6388,6 +6394,21 @@
     return m ? `${m[1]}: ${m[2]}` : (t || "Unspecified");
   }
 
+  function wbrReasonParts(s) {
+    const raw = String(s || "").trim();
+    if (!raw) return ["Unspecified"];
+    const parts = [];
+    raw.split(/\s*;\s*/).forEach((part) => {
+      const clean = wbrCleanReason(part);
+      if (clean && !parts.includes(clean)) parts.push(clean);
+    });
+    return parts.length ? parts : ["Unspecified"];
+  }
+
+  function wbrInsoleKey(q) {
+    return [q.po_number || q.order_id, q.side].join("|");
+  }
+
   function wbrQualityRows(latest, days) {
     let qrows = (latest.data.quality || []).filter((q) => WBR_FACTORIES.includes(String(q.factory || "").trim()) && wbrNorm(q.timeframe) === "last 7d");
     let causeScope = `Last 7d · ${latest.label} report`;
@@ -6421,40 +6442,88 @@
 
   function renderWbrCauses(host, latest, days, metrics) {
     const { qrows, causeScope } = wbrQualityRows(latest, days);
-    const distinct = new Set(qrows.map((q) => [q.po_number || q.order_id, q.side].join("|")));
+    const distinct = new Set(qrows.map(wbrInsoleKey));
     const total = distinct.size;
     const wanted = new Set(metrics);
     const byMetric = new Map();
     qrows.forEach((q) => {
       const m = String(q.metric || "").trim();
       if (!wanted.has(m)) return;
-      const r = wbrCleanReason(q.rejection_reasons);
       if (!byMetric.has(m)) byMetric.set(m, new Map());
       const mm = byMetric.get(m);
-      if (!mm.has(r)) mm.set(r, []);
-      mm.get(r).push(q);
+      wbrReasonParts(q.rejection_reasons).forEach((r) => {
+        if (!mm.has(r)) mm.set(r, []);
+        const rows = mm.get(r);
+        if (!rows.some((row) => wbrInsoleKey(row) === wbrInsoleKey(q))) rows.push(q);
+      });
     });
+    const groups = metrics.map((m) => {
+      const mm = byMetric.get(m) || new Map();
+      const reasons = Array.from(mm.entries()).sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
+      return { metric: m, title: WBR_CAUSE_TITLE[m] || m, reasons };
+    }).filter((g) => g.reasons.length);
+    const reasonCount = groups.reduce((n, g) => n + g.reasons.length, 0);
+    const top = groups.flatMap((g) => g.reasons.map(([reason, rows]) => ({ title: g.title, reason, count: rows.length }))).sort((a, b) => b.count - a.count)[0];
     const sec = el(`<div class="wbr-section"></div>`);
     const box = el(`<div class="wbr-causes wbr-causes-full"></div>`);
-    let html = `<div class="wbr-causes-head">What caused the scrap</div><div class="muted small">Both facilities · ${esc(causeScope)} · ${total} distinct rejected insole${total === 1 ? "" : "s"}. Click a reason to open the insoles.</div>`;
-    if (!total || !byMetric.size) html += `<div class="empty">No Quality Detail rows for this team this week.</div>`;
-    else html += `<div class="wbr-cause wbr-cause-cols"><span class="wbr-cause-name">Reason</span><span class="wbr-cause-count">Insoles</span><span class="wbr-cause-pct">Share of rejects</span></div>`;
-    metrics.forEach((m) => {
-      const mm = byMetric.get(m);
-      if (!mm) return;
-      const top = Array.from(mm.entries()).sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
-      html += `<div class="wbr-cause-group">${esc(WBR_CAUSE_TITLE[m] || m)}</div>` + top.map(([r, rows]) => {
-        const share = total ? (rows.length / total) * 100 : 0;
-        return `<button type="button" class="wbr-cause wbr-cause-open" data-metric="${esc(m)}" data-reason="${esc(r)}"><span class="wbr-cause-name">${esc(r)}</span><span class="wbr-cause-count">${rows.length}</span><span class="wbr-cause-pct"><i style="width:${Math.min(100, share * 3).toFixed(0)}%"></i>${esc(wbrFmtNum(share, "pct"))}%</span></button>`;
-      }).join("");
-    });
-    box.innerHTML = html;
-    box.querySelectorAll(".wbr-cause-open").forEach((btn) => {
-      btn.onclick = () => {
-        const rows = (byMetric.get(btn.dataset.metric) || new Map()).get(btn.dataset.reason) || [];
-        openWbrDrawer(btn.dataset.reason, `${WBR_CAUSE_TITLE[btn.dataset.metric] || btn.dataset.metric} · ${causeScope}: ${rows.length} insole${rows.length === 1 ? "" : "s"}`, rows.map(wbrCauseInsole), "insole");
-      };
-    });
+    const toggle = el(`<button type="button" class="wbr-causes-toggle" aria-expanded="${state.wbr.causesOpen ? "true" : "false"}"></button>`);
+    toggle.appendChild(el(`<span class="wbr-causes-head">What caused the scrap</span>`));
+    const summary = !total || !groups.length
+      ? "No Quality Detail rows for this team this week."
+      : `${reasonCount} reason${reasonCount === 1 ? "" : "s"} · ${total} distinct rejected insole${total === 1 ? "" : "s"}${top ? ` · top: ${top.reason} (${top.count})` : ""}`;
+    toggle.appendChild(el(`<span class="muted small">${esc(summary)}</span>`));
+    toggle.appendChild(el(`<span class="wbr-causes-chevron">${state.wbr.causesOpen ? "Hide" : "Open"}</span>`));
+    toggle.onclick = () => {
+      state.wbr.causesOpen = !state.wbr.causesOpen;
+      if (!state.wbr.causesOpen) state.wbr.causeOpen = "";
+      renderWbr();
+    };
+    box.appendChild(toggle);
+    if (state.wbr.causesOpen) {
+      box.appendChild(el(`<div class="muted small wbr-causes-scope">Both facilities · ${esc(causeScope)}. An insole with more than one reason counts in each. Click a reason to open the insoles.</div>`));
+      if (!total || !groups.length) box.appendChild(el(`<div class="empty">No Quality Detail rows for this team this week.</div>`));
+      else {
+        box.appendChild(el(`<div class="wbr-cause wbr-cause-cols"><span class="wbr-cause-name">Reason</span><span class="wbr-cause-count">Insoles</span><span class="wbr-cause-pct">Share of rejects</span></div>`));
+        groups.forEach((g) => {
+          box.appendChild(el(`<div class="wbr-cause-group">${esc(g.title)}</div>`));
+          const showAll = !!state.wbr.causeAll[g.metric];
+          const visible = showAll ? g.reasons : g.reasons.slice(0, 5);
+          visible.forEach(([reason, rows]) => {
+            const share = total ? (rows.length / total) * 100 : 0;
+            const key = g.metric + "\n" + reason;
+            const open = state.wbr.causeOpen === key;
+            const btn = el(`<button type="button" class="wbr-cause wbr-cause-open${open ? " open" : ""}" aria-expanded="${open ? "true" : "false"}"><span class="wbr-cause-name">${esc(reason)}</span><span class="wbr-cause-count">${rows.length}</span><span class="wbr-cause-pct"><i style="width:${Math.min(100, share * 3).toFixed(0)}%"></i>${esc(wbrFmtNum(share, "pct"))}%</span></button>`);
+            btn.onclick = () => {
+              state.wbr.causeOpen = open ? "" : key;
+              renderWbr();
+            };
+            box.appendChild(btn);
+            if (open) {
+              const list = el(`<div class="wbr-cause-insoles"></div>`);
+              rows.forEach((q) => {
+                const item = wbrCauseInsole(q);
+                const row = el(`<div class="wbr-cause-insole"></div>`);
+                const po = item.workbench_id
+                  ? `<a href="https://admin.hikemedical.com/hike/operations/workbenches/${esc(item.workbench_id)}" target="_blank" rel="noopener">${esc(item.po_number || item.workbench_id)}</a>`
+                  : esc(item.po_number || "—");
+                row.appendChild(el(`<div class="wbr-cause-insole-po">${po}</div>`));
+                row.appendChild(el(`<div class="muted small">${esc([item.company_name, item.pills.join(" · "), item.meta].filter(Boolean).join(" · "))}</div>`));
+                list.appendChild(row);
+              });
+              box.appendChild(list);
+            }
+          });
+          if (g.reasons.length > 5) {
+            const more = el(`<button type="button" class="linklike wbr-cause-more">${showAll ? "Show top 5" : `Show all ${g.reasons.length} reasons`}</button>`);
+            more.onclick = () => {
+              state.wbr.causeAll[g.metric] = !showAll;
+              renderWbr();
+            };
+            box.appendChild(more);
+          }
+        });
+      }
+    }
     sec.appendChild(box);
     host.appendChild(sec);
   }
@@ -6482,7 +6551,7 @@
     });
   }
 
-  function renderWbrPeople(host, week, latest, page) {
+  function wbrPeopleBoard(week, latest, page) {
     const stations = WBR_PEOPLE_STATIONS[page] || [];
     const cols = latest.data.peopleCols || [];
     const dayCols = wbrWeekPersonCols(week, cols);
@@ -6493,47 +6562,120 @@
       const who = String(row.completed_by || "").trim();
       if (!who || isHiddenPerson(who)) return;
       const facility = station === "Printing" ? String(row.facility || row.factory || "").trim() : "";
-      const key = [station, facility, mailboxOwner(who) || who.toLowerCase()].join("\n");
+      const owner = mailboxOwner(who) || who.toLowerCase();
+      const key = [station, facility, owner].join("\n");
       let person = grouped.get(key);
       if (!person) {
-        person = { station, facility, who, name: displayName(who), days: dayCols.map(() => 0) };
+        person = {
+          station, facility, who, owner, name: displayName(who),
+          days: dayCols.map((col) => ({ col, label: dateLabel(col), qty: 0, minutes: 0 })),
+        };
         grouped.set(key, person);
       }
-      dayCols.forEach((col, i) => { person.days[i] += parseThroughput(row[col]).qty; });
+      dayCols.forEach((col, i) => {
+        const cell = parseThroughput(row[col]);
+        person.days[i].qty += cell.qty;
+        person.days[i].minutes += cell.minutes;
+      });
     });
     const people = [...grouped.values()].map((p) => {
-      p.total = p.days.reduce((s, n) => s + n, 0);
-      p.worked = p.days.filter((n) => n > 0).length;
+      p.total = p.days.reduce((s, d) => s + d.qty, 0);
+      p.worked = p.days.filter((d) => d.qty > 0).length;
       return p;
     }).filter((p) => p.total > 0);
+    const boards = [];
+    stations.forEach((station) => {
+      const rows = people.filter((p) => p.station === station);
+      const facilities = station === "Printing"
+        ? [...new Set(rows.map((p) => p.facility || ""))].sort()
+        : [""];
+      facilities.forEach((facility) => {
+        const list = rows.filter((p) => (p.facility || "") === facility).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
+        if (!list.length) return;
+        list.forEach((p, i) => { p.rank = i + 1; });
+        boards.push({
+          station,
+          facility,
+          label: facility ? `${station} · ${facility}` : station,
+          people: list,
+          total: list.reduce((s, p) => s + p.total, 0),
+        });
+      });
+    });
+    return { dayCols, people, boards };
+  }
+
+  function renderWbrPerson(host, week, latest, page) {
+    const board = wbrPeopleBoard(week, latest, page);
+    const focus = state.wbr.person || {};
+    const station = board.boards.find((s) => s.station === focus.station && (s.facility || "") === (focus.facility || ""));
+    const person = station && station.people.find((p) => p.owner === focus.owner);
+    if (!station || !person) {
+      state.wbr.person = null;
+      renderWbr();
+      return;
+    }
+    const noun = page === "wbr-shipping" ? "orders" : "insoles";
+    const series = board.boards
+      .filter((s) => !(s.station === "Printing" && (s.facility || "") !== (person.facility || "")))
+      .map((s) => {
+        const match = s.people.find((p) => p.owner === person.owner);
+        return match ? { label: s.label, days: match.days } : null;
+      })
+      .filter(Boolean);
+    const combined = series.length > 1
+      ? person.days.map((d, i) => ({ label: d.label, qty: series.reduce((sum, ser) => sum + (ser.days[i] ? ser.days[i].qty : 0), 0), minutes: 0 }))
+      : person.days;
+    host.appendChild(el(`<div class="page-head"><h2>${esc(person.name)}</h2><span class="legend">${esc(station.label)} · rank ${person.rank} · ${person.total} ${noun} this week</span></div>`));
+    const back = el(`<button type="button" class="btn back-board">Back to People performance</button>`);
+    back.onclick = () => { state.wbr.person = null; renderWbr(); };
+    host.appendChild(back);
+    const dir = directionLine(combined, series.length > 1 ? "insoles" : noun);
+    if (dir) host.appendChild(el(`<p class="direction direction-${dir.kind}">${esc(dir.text)}</p>`));
+    const chart = el(`<div class="chart-card"><div class="chart-title">${esc(person.name)} · ${noun} by day · week of ${esc(wbrWeekRange(week))}</div><div class="chart-scroll"></div></div>`);
+    chart.querySelector(".chart-scroll").appendChild(series.length > 1 ? trendChartStacked(series) : trendChart(person.days));
+    if (series.length > 1) {
+      const legend = el(`<p class="target-legend"></p>`);
+      series.forEach((ser) => {
+        const key = el(`<span class="target-key"><i class="swatch"></i>${esc(ser.label)} ${ser.days.reduce((s, d) => s + d.qty, 0)}</span>`);
+        key.querySelector(".swatch").style.background = stationColor(ser.label);
+        legend.appendChild(key);
+      });
+      chart.appendChild(legend);
+    }
+    host.appendChild(chart);
+  }
+
+  function renderWbrPeople(host, week, latest, page) {
+    const board = wbrPeopleBoard(week, latest, page);
     const sec = el(`<div class="wbr-section"></div>`);
     const noun = page === "wbr-shipping" ? "orders" : "insoles";
-    sec.appendChild(el(`<div class="wbr-section-head"><h3>People performance</h3><span class="legend">${esc(stations.join(", "))} · ${esc(noun)} from Prev Day by Person on the ${esc(latest.label)} report · week of ${esc(wbrWeekRange(week))}</span></div>`));
-    if (!dayCols.length || !people.length) {
+    const stations = WBR_PEOPLE_STATIONS[page] || [];
+    sec.appendChild(el(`<div class="wbr-section-head"><h3>People performance</h3><span class="legend">${esc(stations.join(", "))} · ${esc(noun)} from Prev Day by Person on the ${esc(latest.label)} report · week of ${esc(wbrWeekRange(week))}. Click a profile to open the day chart.</span></div>`));
+    if (!board.dayCols.length || !board.people.length) {
       sec.appendChild(el(`<div class="empty">No Prev Day by Person counts for this team this week.</div>`));
       host.appendChild(sec);
       return;
     }
-    stations.forEach((station) => {
-      const rows = people.filter((p) => p.station === station).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
-      if (!rows.length) return;
-      const teamTotal = rows.reduce((s, p) => s + p.total, 0);
-      sec.appendChild(el(`<div class="wbr-people-station">${esc(station)} · ${teamTotal} ${noun}</div>`));
-      const showFac = rows.some((p) => p.facility);
-      const wrap = el(`<div class="grid-wrap"></div>`);
-      const table = el(`<table class="grid wbr-table wbr-people"><thead><tr><th>Person</th>${showFac ? "<th>Facility</th>" : ""}<th class="num">Week</th><th class="num">Days</th>${dayCols.map((c) => `<th class="num">${esc(dateLabel(c))}</th>`).join("")}</tr></thead><tbody></tbody></table>`);
-      const tb = table.querySelector("tbody");
-      rows.forEach((p) => {
-        const tr = document.createElement("tr");
-        tr.appendChild(el(`<td class="text">${esc(p.name)}</td>`));
-        if (showFac) tr.appendChild(el(`<td class="text">${esc(p.facility || "—")}</td>`));
-        tr.appendChild(el(`<td class="num">${p.total}</td>`));
-        tr.appendChild(el(`<td class="num">${p.worked}</td>`));
-        p.days.forEach((n) => tr.appendChild(el(`<td class="num${n ? "" : " zero"}">${n || "—"}</td>`)));
-        tb.appendChild(tr);
+    board.boards.forEach((station) => {
+      const block = el(`<section class="station-board"><h3>${esc(station.label)} · ${station.total} ${noun}</h3><div class="profile-row"></div></section>`);
+      const row = block.querySelector(".profile-row");
+      station.people.forEach((person) => {
+        const btn = el(`<button type="button" class="profile"></button>`);
+        btn.setAttribute("aria-label", `${person.name}, rank ${person.rank} at ${station.label}, ${person.total} ${noun} this week`);
+        btn.appendChild(el(`<span class="rank">${person.rank}</span>`));
+        btn.appendChild(el(`<span class="who">${esc(person.name)}</span>`));
+        btn.appendChild(el(`<span class="score">${person.total}</span>`));
+        btn.appendChild(el(`<span class="unit">${noun} this week</span>`));
+        btn.appendChild(el(`<span class="unit">${person.worked} day${person.worked === 1 ? "" : "s"}</span>`));
+        btn.onclick = () => {
+          state.wbr.person = { page, station: station.station, facility: station.facility || "", owner: person.owner };
+          renderWbr();
+          window.scrollTo(0, 0);
+        };
+        row.appendChild(btn);
       });
-      wrap.appendChild(table);
-      sec.appendChild(wrap);
+      sec.appendChild(block);
     });
     host.appendChild(sec);
   }
@@ -6582,6 +6724,11 @@
     const latest = days[days.length - 1];
     const dailyVals = (fac, metric) => days.map((d) => wbrSummaryVal(d.data.summary, fac, metric, dailyTf));
     const dailyLabel = dailyTf === "yesterday" ? "that night's Yesterday row" : "that night's Last 2d";
+
+    if (state.wbr.person && state.wbr.person.page === page) {
+      renderWbrPerson(host, week, latest, page);
+      return;
+    }
 
     if (page === "wbr-overview") { renderWbrOverview(host, week, days, latest); return; }
     if (page === "wbr-design") renderSolegenDesign(host, week, days);
@@ -6861,7 +7008,13 @@
     state.page = p;
     if (p.indexOf("afo-") === 0) state.afoPage = p;
     else if (p.indexOf("hitl-") === 0) state.hitlPage = p;
-    else if (p.indexOf("wbr-") === 0) state.wbrPage = p;
+    else if (p.indexOf("wbr-") === 0) {
+      if (state.wbrPage !== p) {
+        state.wbr.person = null;
+        state.wbr.causeOpen = "";
+      }
+      state.wbrPage = p;
+    }
     else state.insolesPage = p;
     document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b.dataset.page === p));
     $("page-pulse").hidden = p !== "pulse";

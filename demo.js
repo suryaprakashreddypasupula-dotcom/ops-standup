@@ -86,6 +86,12 @@
       ["Last 7d", "SOLEFORGE", "Top Cover Scrap %", "demo-q-12", "wb-demo-q-12", "ord-q-12", "Right", "Example Foot Care", "Form", "P7", "QC", "Top Cover — Top Cover: Holes on the Top Cover"],
       ["Last 7d", "SOLEMATE", "Overall Reject Rate", "demo-q-13", "wb-demo-q-13", "ord-q-13", "Left", "Sample Clinic B", "Form", "P11", "QC", "Bad Job — Bad Job: Improper Glueing"],
       ["Last 7d", "SOLEFORGE", "Overall Reject Rate", "demo-q-14", "wb-demo-q-14", "ord-q-14", "Right", "Sample Clinic A", "Form", "P3", "Finishing", "Bad Job — Bad Job: Improper Finishing/Polishing"],
+      ["Last 7d", "SOLEMATE", "Overall Reject Rate", "demo-q-15", "wb-demo-q-15", "ord-q-15", "Left", "Demo Orthotics", "Sport", "P12", "QC", "Bad Job — Bad Job: Improper Finishing/Polishing; Blemish — Blemish: Bottom Layer"],
+      ["Last 7d", "SOLEFORGE", "Overall Reject Rate", "demo-q-16", "wb-demo-q-16", "ord-q-16", "Right", "Example Foot Care", "Form", "P7", "Finishing", "Bad Job — Bad Job: Improper Glueing; Top Cover — Top Cover: Holes on the Top Cover"],
+      ["Last 7d", "SOLEMATE", "Overall Reject Rate", "demo-q-17", "wb-demo-q-17", "ord-q-17", "Left", "Sample Clinic A", "Form", "P11", "QC", "Air Bubble — Bad Job: Improper Glueing"],
+      ["Last 7d", "SOLEFORGE", "Overall Reject Rate", "demo-q-18", "wb-demo-q-18", "ord-q-18", "Right", "Sample Clinic B", "Form", "P5", "Finishing", "Bad Job — Bad Job: Improper Dremeling"],
+      ["Last 7d", "SOLEMATE", "Overall Reject Rate", "demo-q-19", "wb-demo-q-19", "ord-q-19", "Left", "Demo Orthotics", "Sport", "P14", "QC", "Split — Split: Split on the Arch"],
+      ["Last 7d", "SOLEFORGE", "Overall Reject Rate", "demo-q-20", "wb-demo-q-20", "ord-q-20", "Right", "Example Foot Care", "Form", "P2", "Finishing", "Design Issue — Design Issue: Additional Notes Not Followed"],
     ],
     [`${P} Delinquency by Station`]: [
       ["factory", "station_group", "status", "wip", "customer_overdue", "Step overdue", "due_today", "on_track", "completed_yesterday", "completed_2_days_ago", "rejected_yesterday", "rejected_2_days_ago"],
