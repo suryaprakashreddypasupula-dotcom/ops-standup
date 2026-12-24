@@ -1805,10 +1805,13 @@
 
   // Waiting on SF/Eng. was_waiting_on_sf_eng is Y only for a ticket seen in
   // waiting_on_eng on or after 2026-11-12. Older closed tickets stay out.
-  // Observed US federal holidays so Last 2bd matches the nightly window.
+  // Observed US federal holidays, plus company closures, so Last 2bd matches
+  // the nightly window. 2026-11-27, 2026-12-24, and 2026-12-31 are company
+  // closures, not federal holidays.
   const PYLON_HOLIDAYS = new Set([
     "2026-01-01", "2026-01-19", "2026-02-16", "2026-05-25", "2026-06-19", "2026-07-03",
-    "2026-09-07", "2026-10-12", "2026-11-11", "2026-11-26", "2026-12-25",
+    "2026-09-07", "2026-10-12", "2026-11-11", "2026-11-26", "2026-11-27",
+    "2026-12-24", "2026-12-25", "2026-12-31",
     "2027-01-01", "2027-01-18", "2027-02-15", "2027-05-31", "2027-06-18", "2027-07-05",
     "2027-09-06", "2027-10-11", "2027-11-11", "2027-11-25", "2027-12-24", "2027-12-31",
   ]);
@@ -3712,7 +3715,13 @@
       const end = addDays(current.date, 4);
       if (through >= end) bdIn = 5;
       else if (through < current.date) bdIn = 0;
-      else bdIn = Math.min(5, Math.max(0, Math.floor((through - current.date) / 86400000) + 1));
+      else {
+        bdIn = 0;
+        for (let d = current.date; d <= through; d = addDays(d, 1)) {
+          if (pylonBizDay(d)) bdIn += 1;
+        }
+        bdIn = Math.min(5, bdIn);
+      }
     }
     return { report: report, picked: picked, weeks: weeks, current: current, prevWeek: prevWeek, rowWeek: rowWeek, companyOf: companyOf, ordersOf: ordersOf, rowsForWeek: rowsForWeek, bdIn: bdIn, through: through };
   }
@@ -5241,7 +5250,7 @@
   // Weeks and day labels use that covered day, not the pack date.
   function wbrCoveredDate(packDate) {
     let d = addDays(packDate, -1);
-    while (d.getUTCDay() === 0 || d.getUTCDay() === 6) d = addDays(d, -1);
+    while (!pylonBizDay(d)) d = addDays(d, -1);
     return d;
   }
   function wbrWeeksFromPacks() {
@@ -5263,7 +5272,9 @@
       w.packs.sort((a, b) => a.covered.getTime() - b.covered.getTime());
       // Closed once the Friday report (covering Fri) is in; otherwise week to date.
       const lastCovered = w.packs[w.packs.length - 1].covered;
-      w.closed = lastCovered.getUTCDay() === 5 || lastCovered.getTime() >= addDays(w.start, 4).getTime();
+      let lastBiz = addDays(w.start, 4);
+      while (!pylonBizDay(lastBiz) && lastBiz > w.start) lastBiz = addDays(lastBiz, -1);
+      w.closed = lastCovered.getTime() >= lastBiz.getTime();
     });
     return weeks;
   }

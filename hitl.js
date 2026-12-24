@@ -118,7 +118,14 @@ window.HITL = (() => {
   const iso = (d) => d.toISOString().slice(0, 10);
   const add = (s, n) => iso(new Date(D(s).getTime() + n * 864e5));
   const mon = (s) => add(s, -((D(s).getUTCDay() + 6) % 7));
-  const wkday = (s) => { const g = D(s).getUTCDay(); return g >= 1 && g <= 5; };
+  const HITL_HOLIDAYS = new Set([
+    '2026-01-01', '2026-01-19', '2026-02-16', '2026-05-25', '2026-06-19', '2026-07-03',
+    '2026-09-07', '2026-10-12', '2026-11-11', '2026-11-26', '2026-11-27',
+    '2026-12-24', '2026-12-25', '2026-12-31',
+    '2027-01-01', '2027-01-18', '2027-02-15', '2027-05-31', '2027-06-18', '2027-07-05',
+    '2027-09-06', '2027-10-11', '2027-11-11', '2027-11-25', '2027-12-24', '2027-12-31',
+  ]);
+  const wkday = (s) => { const g = D(s).getUTCDay(); return g >= 1 && g <= 5 && !HITL_HOLIDAYS.has(s); };
   const fmtDay = (s) => { const d = D(s); return `${DOW[d.getUTCDay()]} ${MON[d.getUTCMonth()]} ${d.getUTCDate()}`; };
   const fmtShort = (s) => { const d = D(s); return `${MON[d.getUTCMonth()]} ${d.getUTCDate()}`; };
   const clock = (mins) => {
