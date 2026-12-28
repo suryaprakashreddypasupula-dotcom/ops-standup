@@ -5428,6 +5428,16 @@
     const hit = wbrSummaryRow(rows, factory, metric, tf);
     return hit ? num(hit.value) : null;
   }
+  // Percentiles are never averaged. The week number for a daily P99 is the
+  // highest published day in the review week.
+  function wbrPeakDaily(days, factory, metric, tf) {
+    let peak = null;
+    (days || []).forEach((d) => {
+      const v = wbrSummaryVal(d.data.summary, factory, metric, tf);
+      if (v != null && (peak == null || v > peak)) peak = v;
+    });
+    return peak;
+  }
 
   // Orders / insoles / tickets behind one night's Ops Summary cell, from that night's tabs.
   function wbrOrdersFor(data, row) {
@@ -5999,7 +6009,7 @@
     strip.appendChild(stationCard("wbr-production", "Production", "Production", ["Production"]));
     strip.appendChild(stationCard("wbr-shipping", "Shipping", "Shipping", ["Shipping", "Shipped to Received"]));
     {
-      const ttfr = v7("ALL", "Pylon BH TTFR P99 — Inbound (min)");
+      const ttfr = wbrPeakDaily(days, "ALL", "Pylon BH TTFR P99 — Inbound (min)", "yesterday");
       const vol = v7("ALL", "Pylon Ticket Volume");
       const inb = v7("ALL", "Pylon Ticket Volume — Inbound"), out = v7("ALL", "Pylon Ticket Volume — Outbound");
       const waiting = wbrSummaryVal(sum, "ALL", "Pylon Waiting on SF/Eng (open count)", "Last 7d");
@@ -6009,7 +6019,7 @@
       card.innerHTML = `
         <div class="wbr-team-head"><span class="wbr-team-name">Customer Support</span><span class="wbr-chip ${st.cls}">${esc(st.text)}</span></div>
         <div class="wbr-team-big">${esc(wbrFmtNum(ttfr, "min"))}<span>min</span></div>
-        <div class="wbr-team-label">Inbound first response P99</div>
+        <div class="wbr-team-label">Inbound first response P99 · highest day</div>
         <div class="wbr-team-spark">${wbrSpark(daily("ALL", "Pylon BH TTFR P99 — Inbound (min)", "yesterday"), true)}</div>
         <div class="wbr-team-row"><span>Tickets</span><b>${esc(wbrFmtNum(vol, "count"))}</b></div>
         <div class="wbr-team-row muted small"><span>Inbound ${esc(wbrFmtNum(inb, "count"))} · Outbound ${esc(wbrFmtNum(out, "count"))}</span></div>
@@ -6044,7 +6054,7 @@
       ],
     })));
     host.appendChild(charts);
-    host.appendChild(el(`<p class="muted small wbr-foot">Percentiles are read from the Sheet as published, never averaged. Status: compliance ≥95% on track, ≥90% watch, else behind; support first response ≤60 min on track, ≤120 watch.</p>`));
+    host.appendChild(el(`<p class="muted small wbr-foot">Percentiles are never averaged. Inbound first response P99 is the highest daily P99 this week. Status: compliance ≥95% on track, ≥90% watch, else behind; support first response ≤60 min on track, ≤120 watch.</p>`));
   }
 
   const SOLEGEN_RUNNER = "#257de0";
@@ -6774,7 +6784,7 @@
     // ── 1. Week at a glance ──
     const kpiSec = el(`<div class="wbr-section"></div>`);
     const weekWord = week.closed ? "Week" : "Week to date";
-    kpiSec.appendChild(el(`<div class="wbr-section-head"><h3>${weekWord} at a glance</h3><span class="legend">Each number is the "Last 7d" row from the ${esc(latest.label)} report (${esc(latest.pack.label)} pack). Percentiles are read as published, never averaged.</span></div>`));
+    kpiSec.appendChild(el(`<div class="wbr-section-head"><h3>${weekWord} at a glance</h3><span class="legend">${page === "wbr-cs" ? "Inbound first response P99 is the highest daily P99 this week. Other numbers are the \"Last 7d\" row from the " + esc(latest.label) + " report (" + esc(latest.pack.label) + " pack). Percentiles are never averaged." : "Each number is the \"Last 7d\" row from the " + esc(latest.label) + " report (" + esc(latest.pack.label) + " pack). Percentiles are read as published, never averaged."}</span></div>`));
     const kpiGrid = el(`<div class="wbr-kpi-grid"></div>`);
     const kpiCols = team.factories ? team.factories : WBR_FACTORIES.concat(["ALL"]);
     kpiGrid.classList.toggle("one", kpiCols.length === 1);
@@ -6783,12 +6793,14 @@
       col.appendChild(el(`<div class="wbr-kpi-fac">${fac === "ALL" ? (team.factories ? "All tickets" : "All insoles (combined)") : esc(fac)}</div>`));
       team.kpis.forEach((k) => {
         const row7 = wbrSummaryRow(latest.data.summary, fac, k.name, "Last 7d");
-        const v = row7 ? num(row7.value) : null;
+        const peak = k.kind === "min" ? wbrPeakDaily(days, fac, k.name, dailyTf) : null;
+        const v = k.kind === "min" ? peak : (row7 ? num(row7.value) : null);
         const card = el(`<div class="wbr-kpi"></div>`);
         card.appendChild(el(`<div class="wbr-kpi-label">${esc(k.label)}</div>`));
         card.appendChild(el(`<div class="wbr-kpi-value">${esc(wbrFmtNum(v, k.kind))}<span class="wbr-kpi-unit">${v == null ? "" : esc(k.unit)}</span></div>`));
         const spark = wbrSpark(dailyVals(fac, k.name), k.lowerBetter);
-        card.appendChild(el(`<div class="wbr-kpi-foot">${spark}<span class="muted">${v == null ? "No Last 7d row" : "Last 7d"}</span></div>`));
+        const foot = k.kind === "min" ? (v == null ? "No daily P99" : "Highest daily P99") : (v == null ? "No Last 7d row" : "Last 7d");
+        card.appendChild(el(`<div class="wbr-kpi-foot">${spark}<span class="muted">${foot}</span></div>`));
         if (row7 && k.drill === "insole") {
           const list = wbrInsolesFor(latest.data, row7);
           if (list.length) {
@@ -6814,7 +6826,7 @@
       if (!has) return;
       const sec = el(`<div class="wbr-section"></div>`);
       const title = fac === "ALL" ? "Day by day" : `${fac} — day by day`;
-      sec.appendChild(el(`<div class="wbr-section-head"><h3>${esc(title)}</h3><span class="legend">Daily = ${esc(dailyLabel)}, labelled by the day it covers · ${weekWord} = latest Last 7d · Click a blue number to see what is behind it</span></div>`));
+      sec.appendChild(el(`<div class="wbr-section-head"><h3>${esc(title)}</h3><span class="legend">Daily = ${esc(dailyLabel)}, labelled by the day it covers · ${weekWord} = latest Last 7d${page === "wbr-cs" ? "; first-response percentiles = highest daily value" : ""} · Click a blue number to see what is behind it</span></div>`));
       const wrap = el(`<div class="grid-wrap"></div>`);
       const table = el(`<table class="grid wbr-table"><thead><tr><th>Metric</th>${days.map((d) => `<th class="num wbr-day-start" title="${esc(d.pack.label)} pack">${esc(d.label)}</th>`).join("")}<th class="num wbr-week-col">${weekWord}</th></tr></thead><tbody></tbody></table>`);
       const tb = table.querySelector("tbody");
@@ -6849,14 +6861,17 @@
         const row7 = wbrSummaryRow(latest.data.summary, fac, m.name, "Last 7d");
         let weekVal = row7 ? num(row7.value) : null;
         let weekTitle = `Last 7d from the ${latest.label} report`;
-        if (weekVal === null && vals.length && m.weekFallback === "latest") {
+        if (m.kind === "min") {
+          weekVal = vals.length ? Math.max(...vals) : null;
+          weekTitle = weekVal == null ? "No daily percentile this week. Percentiles are not averaged." : "Highest daily percentile this week. Percentiles are not averaged.";
+        } else if (weekVal === null && vals.length && m.weekFallback === "latest") {
           weekVal = vals[vals.length - 1];
           weekTitle = `Snapshot from the ${latest.label} report`;
         } else if (weekVal === null && vals.length && (m.weekFallback === "sum" || m.weekFallback === "avg")) {
           weekVal = m.weekFallback === "sum" ? vals.reduce((s, x) => s + x, 0) : vals.reduce((s, x) => s + x, 0) / vals.length;
           weekTitle = m.weekFallback === "sum" ? "No Last 7d row; sum of the daily values" : "No Last 7d row; average of the daily values";
         }
-        if (weekVal === null && m.weekFallback === "none") weekTitle = "No Last 7d row. Percentiles are not averaged.";
+        if (weekVal === null && m.kind !== "min" && m.weekFallback === "none") weekTitle = "No Last 7d row. Percentiles are not averaged.";
         const wtd = el(`<td class="num wbr-week-col">${esc(wbrFmtNum(weekVal, m.kind))}</td>`);
         wtd.title = weekTitle;
         if (row7 && m.drill === "insole") {

@@ -33,6 +33,7 @@
       ["Last 2bd", "ALL", "Customer Support", "Pylon BH TTFR P90 — Inbound (min)", 12],
       ["Last 2bd", "ALL", "Customer Support", "Pylon BH TTFR P99 — Inbound (min)", 1.4],
       ["Yesterday (9_28)", "ALL", "Customer Support", "Pylon BH TTFR P99 — Inbound (min)", 3.2],
+      ["Last 7d", "ALL", "Customer Support", "Pylon BH TTFR P99 — Inbound (min)", 2.1],
       ["Yesterday (9_28)", "ALL", "Customer Support", "Pylon Ticket Volume — Inbound", 4],
       ["Yesterday (9_28)", "ALL", "Customer Support", "Pylon Ticket Volume — Inbound — Clinical", 1],
       ["Yesterday (9_28)", "ALL", "Customer Support", "Pylon Ticket Volume — Inbound — Intelligence", 0],
@@ -385,6 +386,8 @@
     "9_28 Ops Summary": [
       ["timeframe", "factory", "category", "metric", "value"],
       ["Last 2d", "SOLEMATE", "OTD", "Older night check", 4],
+      ["Yesterday (9_25)", "ALL", "Customer Support", "Pylon BH TTFR P99 — Inbound (min)", 4.8],
+      ["Last 7d", "ALL", "Customer Support", "Pylon BH TTFR P99 — Inbound (min)", 2.4],
     ],
     "9_28 Delinquency by Station": [
       ["factory", "station_group", "status", "wip", "customer_overdue", "Step overdue", "due_today", "on_track", "completed_yesterday", "completed_2_days_ago", "rejected_yesterday", "rejected_2_days_ago"],
