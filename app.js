@@ -5261,6 +5261,10 @@
     list.forEach((p) => {
       const d = p.date || packNightDate(p.label, "");
       if (!d) return;
+      // A pack built on a closed morning is not a review day. 12_24 ran
+      // before the Christmas skip and would otherwise sit on Wednesday
+      // next to the Monday 12_28 pack, which also covers Wednesday.
+      if (!pylonBizDay(d)) return;
       const covered = wbrCoveredDate(d);
       const mon = mondayOf(covered);
       const key = utcKey(mon);
@@ -5269,6 +5273,15 @@
     });
     const weeks = Array.from(byWeek.values()).sort((a, b) => b.start.getTime() - a.start.getTime());
     weeks.forEach((w) => {
+      // One column per covered business day. If two packs cover the same
+      // day, keep the later pack.
+      const byCovered = new Map();
+      w.packs.forEach((p) => {
+        const k = utcKey(p.covered);
+        const prev = byCovered.get(k);
+        if (!prev || p.date.getTime() >= prev.date.getTime()) byCovered.set(k, p);
+      });
+      w.packs = Array.from(byCovered.values());
       w.packs.sort((a, b) => a.covered.getTime() - b.covered.getTime());
       // Closed once the Friday report (covering Fri) is in; otherwise week to date.
       const lastCovered = w.packs[w.packs.length - 1].covered;
@@ -5299,9 +5312,19 @@
     const batch = await api(`${SHEETS_API}/${sheetId}/values:batchGet?${ranges}&valueRenderOption=FORMATTED_VALUE`);
     const byTab = {};
     (batch.valueRanges || []).forEach((vr, i) => { byTab[wanted[i]] = vr.values || []; });
+    const metricValues = metrics ? (byTab[metrics] || []) : [];
+    // Nightly packs write the reason block under the metrics table, not on
+    // a separate SoleGen Design Reasons tab.
+    const reasonHead = metricValues.findIndex((r) => String((r && r[0]) || "").trim() === "Reason");
+    const metricTable = reasonHead >= 0 ? metricValues.slice(0, reasonHead) : metricValues;
+    const metricRows = metrics ? toObjects(metricTable, metrics).rows : [];
+    let reasonRows = reasons ? toObjects(byTab[reasons] || [], reasons).rows : [];
+    if (!reasonRows.length && reasonHead >= 0) {
+      reasonRows = toObjects(metricValues.slice(reasonHead), metrics + " reasons").rows;
+    }
     return {
-      solegen: metrics ? toObjects(byTab[metrics] || [], metrics).rows : [],
-      solegenReasons: reasons ? toObjects(byTab[reasons] || [], reasons).rows : [],
+      solegen: metricRows,
+      solegenReasons: reasonRows,
     };
   }
 
@@ -5862,7 +5885,7 @@
     const sum = latest.data.summary;
     const v7 = (fac, metric) => wbrSummaryVal(sum, fac, metric, "Last 7d");
     const daily = (fac, metric, tf) => days.map((d) => wbrSummaryVal(d.data.summary, fac, metric, tf || "Last 2d"));
-    const labels = days.map((d) => d.label.split(" ")[0]);
+    const labels = days.map((d) => d.label);
 
     // ── A. Quality band ──
     const band = el(`<div class="wbr-band"></div>`);
