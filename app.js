@@ -5655,17 +5655,21 @@
   function wbrHBarChart(opts) {
     const rows = opts.rows || [];
     if (!rows.length) return `<div class="empty">No reject reasons on this night's report.</div>`;
-    const w = 640, rowH = 22, padL = 150, padR = 16, padT = 8, padB = 8;
+    const w = 640, rowH = 26, padL = 150, padR = 36, padT = 8, padB = 8;
     const h = padT + padB + rows.length * rowH;
     const max = Math.max(1, ...rows.flatMap((r) => [r.runner || 0, r.human || 0]));
     const x = (v) => padL + (w - padL - padR) * (v / max);
     const bars = rows.map((r, i) => {
       const y = padT + i * rowH;
-      const rw = Math.max(0, x(r.runner || 0) - padL);
-      const hw = Math.max(0, x(r.human || 0) - padL);
-      return `<text x="${padL - 8}" y="${y + 14}" text-anchor="end">${esc(r.name)}</text>`
-        + `<rect x="${padL}" y="${y + 2}" width="${rw.toFixed(1)}" height="8" fill="${opts.runner}"><title>${esc(r.name)} · runner: ${r.runner || 0}</title></rect>`
-        + `<rect x="${padL}" y="${y + 11}" width="${hw.toFixed(1)}" height="8" fill="${opts.human}"><title>${esc(r.name)} · human: ${r.human || 0}</title></rect>`;
+      const runner = r.runner || 0;
+      const human = r.human || 0;
+      const rw = Math.max(0, x(runner) - padL);
+      const hw = Math.max(0, x(human) - padL);
+      return `<text x="${padL - 8}" y="${y + 16}" text-anchor="end">${esc(r.name)}</text>`
+        + `<rect x="${padL}" y="${y + 3}" width="${rw.toFixed(1)}" height="8" fill="${opts.runner}"><title>${esc(r.name)} · runner: ${runner}</title></rect>`
+        + `<text class="wbr-bar-total" x="${(padL + rw + 5).toFixed(1)}" y="${y + 10}">${runner}</text>`
+        + `<rect x="${padL}" y="${y + 14}" width="${hw.toFixed(1)}" height="8" fill="${opts.human}"><title>${esc(r.name)} · human: ${human}</title></rect>`
+        + `<text class="wbr-bar-total" x="${(padL + hw + 5).toFixed(1)}" y="${y + 21}">${human}</text>`;
     }).join("");
     return `<svg class="wbr-chart wbr-chart-tall" viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMinYMin meet">${bars}</svg><div class="wbr-legend"><span class="wbr-lg"><i style="background:${opts.runner}"></i>SoleGen runner</span><span class="wbr-lg"><i style="background:${opts.human}"></i>Human designer</span></div>`;
   }

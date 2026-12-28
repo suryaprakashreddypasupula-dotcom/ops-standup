@@ -276,7 +276,7 @@ button.wbr-cause-open:hover, button.wbr-cause-open.open { background: var(--hove
 .wbr-chart-card { background: #fff; border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px 10px; }
 .wbr-chart-title { font-weight: 700; font-size: 13px; color: var(--accent); }
 .wbr-chart { width: 100%; height: 170px; display: block; margin-top: 8px; }
-.wbr-chart-tall { height: 420px; }
+.wbr-chart-tall { height: auto; }
 .solegen-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 12px 0 16px; }
 .solegen-kpi { background: #fff; border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; border-top: 3px solid #8a8f98; }
 .solegen-kpi.r { border-top-color: #257de0; }
