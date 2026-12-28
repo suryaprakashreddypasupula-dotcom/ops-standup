@@ -358,9 +358,22 @@
   ];
   TABS[`${P} SoleGen Design Reasons`] = [
     ["Reason", "Runner", "Human"],
+    ["Heel width", 9, 1],
+    ["Free-text note", 3, 8],
     ["Arch height", 4, 1],
+    ["Heel", 3, 2],
+    ["Bad render (foot)", 3, 0],
+    ["Other issue", 1, 3],
+    ["Trimline", 2, 1],
     ["Offload", 1, 3],
+    ["Keypoints", 2, 0],
+    ["Length", 0, 2],
+    ["Flange", 0, 1],
     ["Lateral wall", 2, 1],
+    ["Met pad or met bar", 1, 0],
+    ["Navicular", 1, 1],
+    ["Base of 5th", 0, 1],
+    ["Forefoot width", 0, 1],
   ];
 
   // The ad-hoc "Rejections by Person by Day" workbook. Same columns the real
